@@ -106,10 +106,11 @@ interface OverviewTenDayGroupsProps {
   selectedCycle: 1 | 2 | 3;
   onSelectCycle: (cycle: 1 | 2 | 3) => void;
   daysInMonth: number;
-  monthLabel: string;
+  monthKey: string;
   monthShort: string;
   activeCycle: 1 | 2 | 3;
   onOpenBillForPeriod?: (period: TenDayPeriod) => void;
+  onMonthChange?: (monthKey: string) => void;
 }
 
 export const OverviewTenDayGroups: React.FC<OverviewTenDayGroupsProps> = ({
@@ -117,19 +118,25 @@ export const OverviewTenDayGroups: React.FC<OverviewTenDayGroupsProps> = ({
   selectedCycle,
   onSelectCycle,
   daysInMonth,
-  monthLabel,
+  monthKey,
   monthShort,
   activeCycle,
   onOpenBillForPeriod,
+  onMonthChange,
 }) => {
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-1 px-0.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-2 px-0.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
           <CalendarDays className="h-4 w-4 text-forest-800" />
-          <h3 className="text-sm font-semibold tracking-tight text-ink-900">
-            Billing cycles · {monthLabel}
-          </h3>
+          <h3 className="text-sm font-semibold tracking-tight text-ink-900">Billing cycles</h3>
+          <input
+            type="month"
+            value={monthKey}
+            onChange={(event) => onMonthChange?.(event.target.value)}
+            className="rounded-lg border border-ink-200 px-2.5 py-1 text-sm font-semibold text-ink-900 focus:border-forest-600 focus:outline-none"
+            aria-label="Select billing month"
+          />
         </div>
         <p className="text-xs text-ink-400">
           Select a cycle to highlight it. The printer opens that cycle’s bill.

@@ -11,6 +11,7 @@ import {
   CowBreedingInput,
 } from '../types/dairy';
 import { calculateSNF, calculateMilkRate, calculateAmount, DEFAULT_RATE_SETTINGS } from './calculations';
+import { DEFAULT_DEWORMING_INTERVAL_DAYS } from './calfData';
 import { generateSampleMilkEntries } from './mockData';
 import {
   DEFAULT_COW_RATE_CHART,
@@ -142,8 +143,33 @@ export function getLocalCalves(): CalfRecord[] {
     const stored = localStorage.getItem(STORAGE_KEY_CALVES);
     const calves = stored ? JSON.parse(stored) as CalfRecord[] : [];
     const demoIds = new Set(['calf-g1-01', 'calf-g2-01', 'calf-g4-01', 'calf-g6-01', 'calf-g1-old']);
-    const userCalves = calves.filter(calf => !demoIds.has(calf.id));
-    if (userCalves.length !== calves.length) saveLocalCalves(userCalves);
+
+    let changed = false;
+    const userCalves = calves
+      .filter(calf => {
+        const keep = !demoIds.has(calf.id);
+        if (!keep) changed = true;
+        return keep;
+      })
+      .map(calf => {
+        // Migrate the old 'deworming_date' / 'deworming_dates' fields into deworming entries.
+        const legacy = calf as CalfRecord & { deworming_date?: string; deworming_dates?: string[] };
+        if (calf.dewormings?.length) return calf;
+
+        const dates = legacy.deworming_dates?.length
+          ? legacy.deworming_dates
+          : legacy.deworming_date
+            ? [legacy.deworming_date]
+            : [];
+
+        if (dates.length) {
+          changed = true;
+          return { ...calf, dewormings: dates.map(date => ({ date })) };
+        }
+        return calf;
+      });
+
+    if (changed) saveLocalCalves(userCalves);
     return userCalves;
   } catch {
     return [];
@@ -181,7 +207,9 @@ export async function saveCalf(
     milk_intake_liters: input.milk_intake_liters,
     feed_type: input.feed_type || 'milk_and_starter',
     colostrum_fed: input.colostrum_fed !== false,
-    deworming_date: input.deworming_date,
+    dewormings: input.dewormings ?? [],
+    next_deworming_date: input.next_deworming_date,
+    deworming_interval_days: input.deworming_interval_days ?? DEFAULT_DEWORMING_INTERVAL_DAYS,
     vaccines_given: input.vaccines_given,
     notes: input.notes,
     created_at: existing?.created_at || now,
@@ -211,10 +239,7 @@ export async function deleteCalf(id: string): Promise<{ success: boolean; error?
 export function getLocalBreedingRecords(): CowBreedingRecord[] {
   try {
     const stored = localStorage.getItem(STORAGE_KEY_BREEDING);
-    const records = stored ? JSON.parse(stored) as CowBreedingRecord[] : [];
-    const userRecords = records.filter(record => !['breed-g1', 'breed-g2', 'breed-g3', 'breed-g4', 'breed-g6'].includes(record.id));
-    if (userRecords.length !== records.length) saveLocalBreedingRecords(userRecords);
-    return userRecords;
+    return stored ? JSON.parse(stored) as CowBreedingRecord[] : [];
   } catch {
     return [];
   }
@@ -267,6 +292,28 @@ export async function deleteBreedingRecord(id: string): Promise<{ success: boole
   saveLocalBreedingRecords(localList);
 
   return { success: true };
+}
+
+const STORAGE_KEY_HERD_COWS = 'dairyflow_herd_cows';
+
+// Cows that were explicitly added by the user, stored independently of calves/breeding records.
+export function getHerdCows(): string[] {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY_HERD_COWS);
+    return stored ? JSON.parse(stored) as string[] : [];
+  } catch {
+    return [];
+  }
+}
+
+// Adds a cow to the herd registry (ignores blank or duplicate entries).
+export function addHerdCow(cowId: string): string[] {
+  const id = cowId.trim();
+  const list = getHerdCows();
+  if (!id || list.includes(id)) return list;
+  list.push(id);
+  localStorage.setItem(STORAGE_KEY_HERD_COWS, JSON.stringify(list));
+  return list;
 }
 
 export async function fetchCowCollection(): Promise<{ cows: CowProfileRecord[]; records: CowMilkRecord[]; error?: string }> {

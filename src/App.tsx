@@ -102,7 +102,7 @@ function getSectionFromPath(pathname: string): string {
 }
 
 const OverviewPage: React.FC<OverviewPageProps> = ({ onOpenBillForPeriod }) => {
-  const { dailyRecords, selectedDate } = useDairy();
+  const { dailyRecords, selectedDate, setSelectedDate } = useDairy();
   const lifetimeRevenue = useMemo(() => {
     const total = dailyRecords.reduce((sum, record) => sum + (record.totalAmount ?? 0), 0);
     const firstRecordDate = dailyRecords.reduce<string | null>(
@@ -141,6 +141,16 @@ const OverviewPage: React.FC<OverviewPageProps> = ({ onOpenBillForPeriod }) => {
   useEffect(() => {
     setSelectedCycle(todayCycle);
   }, [todayCycle, monthKey]);
+
+  // Changes the billing month while keeping the current day-of-month (clamped to the month's length).
+  const handleMonthChange = (nextMonthKey: string) => {
+    if (!/^\d{4}-\d{2}$/.test(nextMonthKey)) return;
+    const [y, m] = nextMonthKey.split('-').map(Number);
+    const maxDay = getDaysInMonth(new Date(y, m - 1, 1));
+    const currentDay = Number(selectedDate?.split('-')[2]) || 1;
+    const day = Math.min(Math.max(currentDay, 1), maxDay);
+    setSelectedDate(`${nextMonthKey}-${String(day).padStart(2, '0')}`);
+  };
 
   const currentMonthPeriods = useMemo(() => {
     const monthRecords = dailyRecords.filter(record => record.date.startsWith(monthKey));
@@ -226,10 +236,11 @@ const OverviewPage: React.FC<OverviewPageProps> = ({ onOpenBillForPeriod }) => {
           selectedCycle={selectedCycle}
           onSelectCycle={setSelectedCycle}
           daysInMonth={daysInMonth}
-          monthLabel={monthLabel}
+          monthKey={monthKey}
           monthShort={monthShort}
           activeCycle={todayCycle}
           onOpenBillForPeriod={onOpenBillForPeriod}
+          onMonthChange={handleMonthChange}
         />
       </section>
 
@@ -384,12 +395,12 @@ const DashboardContent: React.FC = () => {
   };
 
   const sectionLinks = [
-    { id: 'daily-entry', label: 'Add milk', short: 'Milk', icon: Droplets },
-    { id: 'cow-groups', label: 'Cows & buffaloes', short: 'Animals', icon: Users },
-    { id: 'calves', label: 'Calves', short: 'Calves', icon: Baby },
-    { id: 'records', label: 'Bills & records', short: 'Bills', icon: BarChart3 },
-    { id: 'expenses', label: 'Expenses', short: 'Costs', icon: Receipt },
-    { id: 'overview', label: 'Today', short: 'Today', icon: Home },
+    { id: 'daily-entry', label: 'Add milk', icon: Droplets },
+    { id: 'cow-groups', label: 'Cows & buffaloes', icon: Users },
+    { id: 'calves', label: 'Calves', icon: Baby },
+    { id: 'records', label: 'Bills & records', icon: BarChart3 },
+    { id: 'expenses', label: 'Expenses', icon: Receipt },
+    { id: 'overview', label: 'Today', icon: Home },
   ].filter(section => isAdmin || ENTRY_SECTIONS.has(section.id));
 
   const currentSection = isAdmin || ENTRY_SECTIONS.has(activeSection) ? activeSection : 'daily-entry';
@@ -419,16 +430,16 @@ const DashboardContent: React.FC = () => {
           className="-mx-3 mb-4 flex gap-1 overflow-x-auto border-y border-ink-200 bg-white p-1 sm:mx-0 sm:mb-6 sm:rounded-xl sm:border lg:hidden"
           aria-label="Dashboard pages"
         >
-          {sectionLinks.map(({ id, short, icon: Icon }) => (
+          {sectionLinks.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => navigateToSection(id)}
-              className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
+              className={`flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
               currentSection === id ? 'bg-forest-800 text-white' : 'text-ink-600 hover:bg-ink-50'
               }`}
             >
               <Icon className="h-4 w-4" />
-              {short}
+              {label}
             </button>
           ))}
         </div>

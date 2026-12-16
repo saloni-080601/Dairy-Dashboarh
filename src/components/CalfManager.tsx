@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { format } from 'date-fns';
+import { format, parseISO, differenceInDays, startOfToday } from 'date-fns';
 import {
   Heart,
   Plus,
@@ -19,6 +19,8 @@ import {
   ShieldCheck,
   CalendarDays,
   Award,
+  BellRing,
+  CalendarClock,
 } from 'lucide-react';
 import {
   CalfRecord,
@@ -27,6 +29,7 @@ import {
   CalfGender,
   CalfFeedType,
   CalfHealthStatus,
+  DewormingEntry,
   CowBreedingRecord,
   CowBreedingInput,
   CowBreedingStatus,
@@ -38,6 +41,8 @@ import {
   deleteCalf,
   fetchBreedingRecords,
   saveBreedingRecord,
+  getHerdCows,
+  addHerdCow,
 } from '../lib/supabase';
 import {
   CALF_STAGES,
@@ -49,18 +54,71 @@ import {
   analyzeReproductionCycle,
   getCalfFeedingGuide,
 } from '../lib/calfData';
+import { COW_GROUPS, CowGroup } from '../lib/cowGroupData';
 
 type ActiveTab = 'calves' | 'mothers' | 'breeding' | 'feeding';
+
+const ordinalLabel = (n: number): string => {
+  const suffixes = ['th', 'st', 'nd', 'rd'];
+  const remainder = n % 100;
+  return `${n}${suffixes[(remainder - 20) % 10] || suffixes[remainder] || suffixes[0]}`;
+};
+
+// All dates in this section are shown as dd/MMM/yyyy (e.g. 24/Oct/2026).
+const DATE_DISPLAY_FORMAT = 'dd/MMM/yyyy';
+
+const formatDisplayDate = (date?: string | null): string => {
+  if (!date) return '—';
+  try {
+    return format(parseISO(date), DATE_DISPLAY_FORMAT);
+  } catch {
+    return date;
+  }
+};
+
+// Shows how many days after birth this deworming was done.
+const dewormingAgeLabel = (date: string, dob?: string): string => {
+  if (!dob) return '';
+  try {
+    const days = differenceInDays(parseISO(date), parseISO(dob));
+    if (days <= 0) return '';
+    return `${days} days after birth`;
+  } catch {
+    return '';
+  }
+};
+
+// Orders cows by their group sequence (G1, G2, G3, G4, G6, G7, G8, then others).
+const groupSortIndex = (cowId: string): number => {
+  const known = COW_GROUPS.indexOf(cowId as CowGroup);
+  if (known !== -1) return known;
+  const numeric = parseInt(cowId.replace(/\D/g, ''), 10);
+  return Number.isNaN(numeric) ? Number.MAX_SAFE_INTEGER : COW_GROUPS.length + numeric;
+};
+
+// Human-friendly text for how far away a due date is.
+const dueDateText = (daysUntil: number): string => {
+  if (daysUntil < 0) return `overdue by ${Math.abs(daysUntil)} day${Math.abs(daysUntil) === 1 ? '' : 's'}`;
+  if (daysUntil === 0) return 'due today';
+  return `in ${daysUntil} day${daysUntil === 1 ? '' : 's'}`;
+};
 
 export const CalfManager: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('calves');
   const [calves, setCalves] = useState<CalfRecord[]>([]);
   const [breedingRecords, setBreedingRecords] = useState<CowBreedingRecord[]>([]);
+  const [herdCows, setHerdCows] = useState<string[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const cowList = useMemo(() => Array.from(new Set([
-    ...calves.map(calf => calf.mother_id),
-    ...breedingRecords.map(record => record.cow_id),
-  ].filter(Boolean))).sort(), [calves, breedingRecords]);
+  // Canonical herd groups plus any extra cows found in the records, ordered G1→G8.
+  const cowList = useMemo(() => {
+    const ids = new Set<string>([
+      ...COW_GROUPS,
+      ...herdCows,
+      ...calves.map(calf => calf.mother_id),
+      ...breedingRecords.map(record => record.cow_id),
+    ].filter(Boolean));
+    return Array.from(ids).sort((a, b) => groupSortIndex(a) - groupSortIndex(b) || a.localeCompare(b));
+  }, [calves, breedingRecords, herdCows]);
 
   // Filters for Calves Directory
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,12 +131,15 @@ export const CalfManager: React.FC = () => {
   const [editingCalf, setEditingCalf] = useState<CalfRecord | null>(null);
   const [isBreedingModalOpen, setIsBreedingModalOpen] = useState(false);
   const [editingBreeding, setEditingBreeding] = useState<CowBreedingRecord | null>(null);
+  const [isAddCowModalOpen, setIsAddCowModalOpen] = useState(false);
+  const [newCowId, setNewCowId] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // Form State - Calf
   const [formTag, setFormTag] = useState('');
   const [formName, setFormName] = useState('');
   const [formMotherId, setFormMotherId] = useState('');
+  const [isNewMother, setIsNewMother] = useState(false);
   const [formGender, setFormGender] = useState<CalfGender>('female');
   const [formBreed, setFormBreed] = useState(CALF_BREEDS[0]);
   const [formDob, setFormDob] = useState(format(new Date(), 'yyyy-MM-dd'));
@@ -91,6 +152,9 @@ export const CalfManager: React.FC = () => {
   const [formFeedType, setFormFeedType] = useState<CalfFeedType>('milk_and_starter');
   const [formColostrumFed, setFormColostrumFed] = useState(true);
   const [formDewormingDate, setFormDewormingDate] = useState('');
+  const [formDewormingMedicine, setFormDewormingMedicine] = useState('');
+  const [formDewormings, setFormDewormings] = useState<DewormingEntry[]>([]);
+  const [formNextDewormingDate, setFormNextDewormingDate] = useState('');
   const [formVaccines, setFormVaccines] = useState('');
   const [formNotes, setFormNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -122,6 +186,7 @@ export const CalfManager: React.FC = () => {
 
       setCalves(calvesRes.data);
       setBreedingRecords(breedRes.data);
+      setHerdCows(getHerdCows());
 
     } finally {
       setLoading(false);
@@ -185,7 +250,7 @@ export const CalfManager: React.FC = () => {
 
   // Filtered calves list
   const filteredCalves = useMemo(() => {
-    return calves.filter(calf => {
+    const list = calves.filter(calf => {
       if (filterMother !== 'all' && calf.mother_id !== filterMother) return false;
       if (filterStage !== 'all' && calf.stage !== filterStage) return false;
       if (filterGender !== 'all' && calf.gender !== filterGender) return false;
@@ -199,7 +264,48 @@ export const CalfManager: React.FC = () => {
       }
       return true;
     });
+
+    // Order by cow group (G1, G2, G3, G4, G6, G7, G8…) then by tag number.
+    return list.sort((a, b) => {
+      const groupDiff = groupSortIndex(a.mother_id) - groupSortIndex(b.mother_id);
+      if (groupDiff !== 0) return groupDiff;
+      return a.tag_number.localeCompare(b.tag_number);
+    });
   }, [calves, filterMother, filterStage, filterGender, searchQuery]);
+
+  // Calves whose next deworming is due within 4 days (or already overdue).
+  const dewormingAlerts = useMemo(() => {
+    const today = startOfToday();
+    return calves
+      .map(calf => {
+        const next = calf.next_deworming_date;
+        if (!next) return null;
+        const daysUntil = differenceInDays(parseISO(next), today);
+        if (daysUntil > 4) return null;
+        return { calf, next, daysUntil };
+      })
+      .filter((item): item is { calf: CalfRecord; next: string; daysUntil: number } => item !== null)
+      .sort((a, b) => a.daysUntil - b.daysUntil);
+  }, [calves]);
+
+  // Every cow in the herd paired with its breeding record (if one exists),
+  // so the tracker always lists all cows, not only those with saved records.
+  const breedingRows = useMemo(
+    () => cowList.map(cowId => ({
+      cowId,
+      record: breedingRecords.find(b => b.cow_id === cowId),
+    })),
+    [cowList, breedingRecords]
+  );
+
+  const handleAddCow = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = newCowId.trim();
+    if (!id) return;
+    setHerdCows(addHerdCow(id));
+    setNewCowId('');
+    setIsAddCowModalOpen(false);
+  };
 
   // Handle open calf modal
   const handleOpenAddCalf = (defaultMother?: string) => {
@@ -207,6 +313,7 @@ export const CalfManager: React.FC = () => {
     setFormTag(`CLF-${(defaultMother || 'NEW')}-${String(calves.length + 1).padStart(2, '0')}`);
     setFormName('');
     setFormMotherId(defaultMother || '');
+    setIsNewMother(false);
     setFormGender('female');
     setFormBreed(CALF_BREEDS[0]);
     setFormDob(format(new Date(), 'yyyy-MM-dd'));
@@ -219,6 +326,9 @@ export const CalfManager: React.FC = () => {
     setFormFeedType('milk_and_starter');
     setFormColostrumFed(true);
     setFormDewormingDate('');
+    setFormDewormingMedicine('');
+    setFormDewormings([]);
+    setFormNextDewormingDate('');
     setFormVaccines('Colostrum Day 1');
     setFormNotes('');
     setFormError(null);
@@ -230,6 +340,7 @@ export const CalfManager: React.FC = () => {
     setFormTag(calf.tag_number);
     setFormName(calf.name);
     setFormMotherId(calf.mother_id);
+    setIsNewMother(false);
     setFormGender(calf.gender);
     setFormBreed(calf.breed);
     setFormDob(calf.dob);
@@ -241,11 +352,31 @@ export const CalfManager: React.FC = () => {
     setFormMilkIntake(calf.milk_intake_liters != null ? String(calf.milk_intake_liters) : '0');
     setFormFeedType(calf.feed_type || 'milk_and_starter');
     setFormColostrumFed(calf.colostrum_fed !== false);
-    setFormDewormingDate(calf.deworming_date || '');
+    setFormDewormings(calf.dewormings || []);
+    setFormNextDewormingDate(calf.next_deworming_date || '');
+    setFormDewormingDate('');
+    setFormDewormingMedicine('');
     setFormVaccines(calf.vaccines_given || '');
     setFormNotes(calf.notes || '');
     setFormError(null);
     setIsCalfModalOpen(true);
+  };
+
+  const handleAddDeworming = () => {
+    if (!formDewormingDate) return;
+    const entry: DewormingEntry = {
+      date: formDewormingDate,
+      medicine: formDewormingMedicine.trim() || undefined,
+    };
+    setFormDewormings(prev =>
+      [...prev.filter(item => item.date !== entry.date), entry].sort((a, b) => a.date.localeCompare(b.date))
+    );
+    setFormDewormingDate('');
+    setFormDewormingMedicine('');
+  };
+
+  const handleRemoveDeworming = (date: string) => {
+    setFormDewormings(prev => prev.filter(item => item.date !== date));
   };
 
   // Handle save calf
@@ -263,6 +394,15 @@ export const CalfManager: React.FC = () => {
     setIsSaving(true);
     setFormError(null);
 
+    // Include a date typed into the deworming inputs but not yet added via the button.
+    const pendingDeworming: DewormingEntry | null = formDewormingDate
+      ? { date: formDewormingDate, medicine: formDewormingMedicine.trim() || undefined }
+      : null;
+    const dewormings = pendingDeworming
+      ? [...formDewormings.filter(item => item.date !== pendingDeworming.date), pendingDeworming]
+      : [...formDewormings];
+    dewormings.sort((a, b) => a.date.localeCompare(b.date));
+
     const input: CalfRecordInput = {
       id: editingCalf?.id,
       tag_number: formTag.trim(),
@@ -279,7 +419,8 @@ export const CalfManager: React.FC = () => {
       milk_intake_liters: formMilkIntake ? parseFloat(formMilkIntake) : 0,
       feed_type: formFeedType,
       colostrum_fed: formColostrumFed,
-      deworming_date: formDewormingDate || undefined,
+      dewormings,
+      next_deworming_date: formNextDewormingDate || undefined,
       vaccines_given: formVaccines.trim() || undefined,
       notes: formNotes.trim() || undefined,
     };
@@ -478,6 +619,34 @@ export const CalfManager: React.FC = () => {
       {/* TAB 1: CALVES DIRECTORY */}
       {activeTab === 'calves' && (
         <div className="space-y-4">
+          {/* Deworming due notification */}
+          {dewormingAlerts.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+              <div className="flex items-center gap-2 text-amber-900">
+                <BellRing className="h-5 w-5 shrink-0 text-amber-600" />
+                <h3 className="text-sm font-bold">
+                  Deworming Due Soon ({dewormingAlerts.length})
+                </h3>
+              </div>
+              <ul className="mt-2 space-y-1 text-xs text-amber-800">
+                {dewormingAlerts.map(({ calf, next, daysUntil }) => (
+                  <li key={calf.id} className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-amber-900">{calf.name}</span>
+                    <span className="text-amber-700">({calf.tag_number} · Mother {calf.mother_id})</span>
+                    <span>— next deworming {formatDisplayDate(next)}</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-semibold ${
+                        daysUntil < 0 ? 'bg-red-100 text-red-700' : 'bg-amber-200 text-amber-900'
+                      }`}
+                    >
+                      {dueDateText(daysUntil)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Filters Bar */}
           <div className="flex flex-col gap-3 rounded-xl border border-ink-200/80 bg-white p-3.5 shadow-panel sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1">
@@ -556,10 +725,14 @@ export const CalfManager: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredCalves.map(calf => {
-                const stageMeta = CALF_STAGES[calf.stage] || CALF_STAGES.milk_fed;
-                const healthMeta = CALF_HEALTH_STATUSES[calf.health_status] || CALF_HEALTH_STATUSES.healthy;
                 const age = calculateCalfAge(calf.dob);
                 const feedMeta = calf.feed_type ? CALF_FEED_TYPES[calf.feed_type] : null;
+                const dewormings = [...(calf.dewormings || [])].sort((a, b) => a.date.localeCompare(b.date));
+                const nextDeworming = calf.next_deworming_date;
+                const nextDewormingDays = nextDeworming
+                  ? differenceInDays(parseISO(nextDeworming), startOfToday())
+                  : null;
+                const nextDewormingAge = nextDeworming ? dewormingAgeLabel(nextDeworming, calf.dob) : '';
 
                 return (
                   <div
@@ -605,61 +778,21 @@ export const CalfManager: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Mother & Stage Badges */}
+                      {/* Mother Badge */}
                       <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800 border border-amber-200">
                           <Heart className="h-3 w-3 text-amber-600" />
                           Mother: <strong className="font-bold">{calf.mother_id}</strong>
                         </span>
-                        <span
-                          style={{
-                            backgroundColor: stageMeta.bgColor,
-                            color: stageMeta.color,
-                            borderColor: stageMeta.borderColor,
-                          }}
-                          className="rounded border px-2 py-0.5 font-semibold text-[11px]"
-                        >
-                          {stageMeta.label}
-                        </span>
-                        <span
-                          style={{
-                            backgroundColor: healthMeta.bgColor,
-                            color: healthMeta.color,
-                          }}
-                          className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                        >
-                          {healthMeta.label}
-                        </span>
                       </div>
 
-                      {/* Key Vitals Grid */}
-                      <div className="mt-3.5 grid grid-cols-2 gap-2 rounded-lg bg-ink-50/70 p-2.5 text-xs">
-                        <div>
-                          <p className="text-[10px] uppercase font-semibold text-ink-400">Age</p>
-                          <p className="font-semibold text-ink-800">{age.text}</p>
-                          <p className="text-[10px] text-ink-400">DOB: {calf.dob}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] uppercase font-semibold text-ink-400">Weight</p>
-                          <p className="font-semibold text-ink-800">
-                            {calf.current_weight ? `${calf.current_weight} kg` : '—'}
-                          </p>
-                          <p className="text-[10px] text-ink-400">
-                            Birth: {calf.birth_weight ? `${calf.birth_weight} kg` : '—'}
-                          </p>
-                        </div>
-
-                        <div>
-                          <p className="text-[10px] uppercase font-semibold text-ink-400">Daily Milk</p>
-                          <p className="font-semibold text-blue-700">
-                            {calf.milk_intake_liters ? `${calf.milk_intake_liters} L / day` : 'Weaned'}
-                          </p>
-                        </div>
-
-                        <div>
-                          <p className="text-[10px] uppercase font-semibold text-ink-400">Breed</p>
-                          <p className="font-medium text-ink-700 truncate" title={calf.breed}>{calf.breed}</p>
-                        </div>
+                      {/* Age */}
+                      <div className="mt-3.5 rounded-lg bg-ink-50/70 p-2.5 text-xs">
+                        <p className="text-[10px] uppercase font-semibold text-ink-400">Age</p>
+                        <p className="font-semibold text-ink-800">
+                          {age.text} <span className="font-normal text-ink-500">({age.totalDays} days)</span>
+                        </p>
+                        <p className="text-[10px] text-ink-400">DOB: {formatDisplayDate(calf.dob)}</p>
                       </div>
 
                       {/* Feeding & Care details */}
@@ -676,10 +809,39 @@ export const CalfManager: React.FC = () => {
                             <span className="truncate">Sire: {calf.sire_details}</span>
                           </div>
                         )}
-                        {calf.deworming_date && (
-                          <div className="flex items-center gap-1.5 text-ink-600">
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-                            <span>Dewormed: {calf.deworming_date}</span>
+                        {dewormings.length > 0 && (
+                          <div className="flex items-start gap-1.5 text-ink-600">
+                            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
+                            <div className="space-y-0.5">
+                              {dewormings.map((entry, index) => {
+                                const gap = dewormingAgeLabel(entry.date, calf.dob);
+                                return (
+                                  <div key={entry.date}>
+                                    {ordinalLabel(index + 1)} Dewormed:{' '}
+                                    <span className="font-semibold text-ink-800">{formatDisplayDate(entry.date)}</span>
+                                    {entry.medicine && (
+                                      <span className="text-ink-600"> · {entry.medicine}</span>
+                                    )}
+                                    {gap && <span className="text-ink-400"> · {gap}</span>}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        {nextDeworming && nextDewormingDays !== null && (
+                          <div
+                            className={`flex items-center gap-1.5 font-medium ${
+                              nextDewormingDays <= 4 ? 'text-amber-700' : 'text-ink-600'
+                            }`}
+                          >
+                            <CalendarClock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                            <span>
+                              Next Deworming:{' '}
+                              <strong className="font-semibold">{formatDisplayDate(nextDeworming)}</strong>
+                              {nextDewormingAge && <span className="text-ink-400"> · {nextDewormingAge}</span>}
+                              <span className="text-ink-400"> · {dueDateText(nextDewormingDays)}</span>
+                            </span>
                           </div>
                         )}
                         {calf.notes && (
@@ -775,14 +937,14 @@ export const CalfManager: React.FC = () => {
                   {reproAnalysis && (
                     <div className="mt-3 rounded-lg bg-paper p-3 text-xs">
                       <div className="flex items-center justify-between text-ink-700">
-                        <span>Last calving: <strong>{breedRecord?.last_calving_date}</strong> ({reproAnalysis.daysSinceCalving} days ago)</span>
+                        <span>Last calving: <strong>{formatDisplayDate(breedRecord?.last_calving_date)}</strong> ({reproAnalysis.daysSinceCalving} days ago)</span>
                         {reproAnalysis.isPregnant ? (
                           <span className="font-bold text-amber-700">
                             Pregnancy: {reproAnalysis.pregnancyMonth}month ({reproAnalysis.gestationDays} days)
                           </span>
                         ) : (
                           <span className="font-semibold text-emerald-700">
-                            Next expected heat: {reproAnalysis.predictedNextHeatDate}
+                            Next expected heat: {formatDisplayDate(reproAnalysis.predictedNextHeatDate)}
                           </span>
                         )}
                       </div>
@@ -825,7 +987,7 @@ export const CalfManager: React.FC = () => {
                                     <span className="font-mono text-[10px] text-ink-500">({calf.tag_number})</span>
                                   </div>
                                   <p className="text-[11px] text-ink-500">
-                                    {age.text} · Born {calf.dob} {calf.current_weight ? `· ${calf.current_weight}kg` : ''}
+                                    {age.text} · Born {formatDisplayDate(calf.dob)} {calf.current_weight ? `· ${calf.current_weight}kg` : ''}
                                   </p>
                                 </div>
                               </div>
@@ -882,35 +1044,52 @@ export const CalfManager: React.FC = () => {
       {/* TAB 3: PREGNANCY & BREEDING TIMELINE TRACKER */}
       {activeTab === 'breeding' && (
         <div className="space-y-5">
-          {/* Scientific Info Box */}
-          <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-4">
-            <div className="flex items-center gap-2 text-purple-900">
-              <Sparkles className="h-5 w-5 text-purple-600" />
-              <h3 className="text-sm font-bold">Breeding Cycle & Pregnancy Tracker</h3>
-            </div>
-            <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-purple-900 sm:grid-cols-4">
-              <div className="rounded-lg bg-white/80 p-2.5 border border-purple-200/60">
-                <p className="font-bold text-purple-950">1. Rest Period (0–50 days)</p>
-                <p className="text-[11px] text-purple-700">Recovery period after calving. Do not perform AI during this time.</p>
-              </div>
-              <div className="rounded-lg bg-white/80 p-2.5 border border-purple-200/60">
-                <p className="font-bold text-emerald-950">2. Recommended AI Window (60–90 days)</p>
-                <p className="text-[11px] text-emerald-700">Most fertile heat window. Aim for one calf per year.</p>
-              </div>
-              <div className="rounded-lg bg-white/80 p-2.5 border border-purple-200/60">
-                <p className="font-bold text-blue-950">3. Heat & Pregnancy Checks (21 and 60 days)</p>
-                <p className="text-[11px] text-blue-700">Check for heat 21 days after AI and schedule a pregnancy diagnosis after 60 days.</p>
-              </div>
-              <div className="rounded-lg bg-white/80 p-2.5 border border-purple-200/60">
-                <p className="font-bold text-amber-950">4. Pregnancy (280-day gestation)</p>
-                <p className="text-[11px] text-amber-700">Begin the dry period around month seven. Calving is expected around 9 months and 10 days.</p>
-              </div>
-            </div>
+          {/* Herd header with add-cow action */}
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-ink-900">Cows ({breedingRows.length})</h4>
+            <button
+              onClick={() => {
+                setNewCowId('');
+                setIsAddCowModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Cow
+            </button>
           </div>
 
           {/* Breeding Records Table / Timeline */}
           <div className="space-y-4">
-            {breedingRecords.map(record => {
+            {breedingRows.map(({ cowId, record }) => {
+              if (!record) {
+                return (
+                  <div
+                    key={`no-breed-${cowId}`}
+                    className="rounded-xl border border-dashed border-ink-300 bg-white p-5"
+                  >
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-ink-50 font-bold text-ink-500 border border-ink-200 text-lg">
+                          {cowId}
+                        </div>
+                        <div>
+                          <h4 className="text-base font-bold text-ink-900">Cow {cowId}</h4>
+                          <p className="text-xs text-ink-500">No breeding or pregnancy record yet.</p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleOpenBreedingModal(cowId)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                        Add AI / Pregnancy Update
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               const analysis = analyzeReproductionCycle(record);
               const cowCalves = calves.filter(c => c.mother_id === record.cow_id);
 
@@ -939,7 +1118,7 @@ export const CalfManager: React.FC = () => {
                           </span>
                         </div>
                         <p className="text-xs text-ink-500">
-                          Last calving: <strong>{record.last_calving_date}</strong> · {analysis.daysSinceCalving} days ago · Total calves: {cowCalves.length}
+                          Last calving: <strong>{formatDisplayDate(record.last_calving_date)}</strong> · {analysis.daysSinceCalving} days ago · Total calves: {cowCalves.length}
                         </p>
                       </div>
                     </div>
@@ -964,7 +1143,7 @@ export const CalfManager: React.FC = () => {
                             Pregnancy progress: <strong>{analysis.pregnancyMonth} month</strong> ({analysis.gestationDays} / 280 days)
                           </span>
                           <span>
-                            Days until calving: <strong>{analysis.daysUntilDelivery} days</strong> (expected: {analysis.predictedNextCalvingDate})
+                            Days until calving: <strong>{analysis.daysUntilDelivery} days</strong> (expected: {formatDisplayDate(analysis.predictedNextCalvingDate)})
                           </span>
                         </div>
                         <div className="mt-1.5 h-3 w-full overflow-hidden rounded-full bg-amber-100">
@@ -974,9 +1153,9 @@ export const CalfManager: React.FC = () => {
                           />
                         </div>
                         <div className="mt-1 flex justify-between text-[11px] text-ink-400">
-                          <span>AI Date: {record.ai_date || '—'}</span>
-                          <span>Dry-off date: {analysis.predictedDryDate}</span>
-                          <span>Calving date: {analysis.predictedNextCalvingDate}</span>
+                          <span>AI Date: {formatDisplayDate(record.ai_date)}</span>
+                          <span>Dry-off date: {formatDisplayDate(analysis.predictedDryDate)}</span>
+                          <span>Calving date: {formatDisplayDate(analysis.predictedNextCalvingDate)}</span>
                         </div>
                       </div>
                     ) : record.status === 'resting' ? (
@@ -986,7 +1165,7 @@ export const CalfManager: React.FC = () => {
                             Rest / recovery period: <strong>{analysis.daysSinceCalving} / 50 days</strong>
                           </span>
                           <span>
-                            Next expected heat: <strong>{analysis.predictedNextHeatDate}</strong>
+                            Next expected heat: <strong>{formatDisplayDate(analysis.predictedNextHeatDate)}</strong>
                           </span>
                         </div>
                         <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-sky-100">
@@ -1003,14 +1182,14 @@ export const CalfManager: React.FC = () => {
                       <div className="rounded-lg bg-purple-50 p-3 text-xs">
                         <div className="flex items-center justify-between text-purple-900">
                           <span>
-                            AI date: <strong>{record.ai_date}</strong> ({analysis.daysSinceAI} days ago)
+                            AI date: <strong>{formatDisplayDate(record.ai_date)}</strong> ({analysis.daysSinceAI} days ago)
                           </span>
                           <span>Semen straw / bull: <strong>{record.ai_sire_code || '—'}</strong></span>
                           <span>Technician: <strong>{record.ai_technician || '—'}</strong></span>
                         </div>
                         <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-purple-700">
-                          <span>Heat watch (21 days): <strong>{analysis.predictedNextHeatDate}</strong></span>
-                          <span>Pregnancy check (60 days): <strong>{record.pd_date || 'In 60 days'}</strong></span>
+                          <span>Heat watch (21 days): <strong>{formatDisplayDate(analysis.predictedNextHeatDate)}</strong></span>
+                          <span>Pregnancy check (60 days): <strong>{record.pd_date ? formatDisplayDate(record.pd_date) : 'In 60 days'}</strong></span>
                         </div>
                       </div>
                     ) : (
@@ -1246,14 +1425,37 @@ export const CalfManager: React.FC = () => {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="text-xs font-semibold text-ink-700">Mother Cow *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formMotherId}
-                    onChange={e => setFormMotherId(e.target.value)}
-                    placeholder="Enter cow name or tag"
+                  <select
+                    value={isNewMother ? '__new__' : formMotherId}
+                    onChange={e => {
+                      const value = e.target.value;
+                      if (value === '__new__') {
+                        setIsNewMother(true);
+                        setFormMotherId('');
+                      } else {
+                        setIsNewMother(false);
+                        setFormMotherId(value);
+                      }
+                    }}
                     className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm focus:border-forest-600 focus:outline-none"
-                  />
+                  >
+                    <option value="" disabled>Select mother cow</option>
+                    {cowList.map(cowId => (
+                      <option key={cowId} value={cowId}>{cowId}</option>
+                    ))}
+                    <option value="__new__">+ Add new cow</option>
+                  </select>
+                  {isNewMother && (
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      value={formMotherId}
+                      onChange={e => setFormMotherId(e.target.value)}
+                      placeholder="Enter new cow name / tag"
+                      className="mt-2 w-full rounded-lg border border-forest-300 bg-forest-50/40 px-3 py-2 text-sm focus:border-forest-600 focus:outline-none"
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -1393,13 +1595,59 @@ export const CalfManager: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-ink-700">Deworming Date</label>
-                  <input
-                    type="date"
-                    value={formDewormingDate}
-                    onChange={e => setFormDewormingDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm"
-                  />
+                  <label className="text-xs font-semibold text-ink-700">Deworming (Date + Medicine)</label>
+                  <div className="mt-1 space-y-2">
+                    <input
+                      type="date"
+                      value={formDewormingDate}
+                      onChange={e => setFormDewormingDate(e.target.value)}
+                      className="w-full rounded-lg border border-ink-200 px-3 py-2 text-sm"
+                    />
+                    <input
+                      type="text"
+                      value={formDewormingMedicine}
+                      onChange={e => setFormDewormingMedicine(e.target.value)}
+                      placeholder="Medicine name (e.g. Albendazole)"
+                      className="w-full rounded-lg border border-ink-200 px-3 py-2 text-sm"
+                    />
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-600">Next Deworming Date</label>
+                      <input
+                        type="date"
+                        value={formNextDewormingDate}
+                        onChange={e => setFormNextDewormingDate(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddDeworming}
+                      className="w-full rounded-lg border border-forest-200 bg-forest-50 px-3 py-2 text-xs font-semibold text-forest-800 hover:bg-forest-100"
+                    >
+                      + Add Deworming
+                    </button>
+                  </div>
+                  {formDewormings.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {formDewormings.map((entry, index) => (
+                        <span
+                          key={entry.date}
+                          className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800"
+                        >
+                          {ordinalLabel(index + 1)}: {formatDisplayDate(entry.date)}
+                          {entry.medicine && <span className="font-normal">· {entry.medicine}</span>}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDeworming(entry.date)}
+                            className="text-blue-500 hover:text-blue-800"
+                            title="Remove"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1450,6 +1698,55 @@ export const CalfManager: React.FC = () => {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-forest-800 px-5 py-2 text-xs font-semibold text-white hover:bg-forest-900 disabled:opacity-50"
                 >
                   {isSaving ? 'Saving...' : 'Save Calf'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD COW TO HERD */}
+      {isAddCowModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-ink-900">Add Cow</h3>
+              <button
+                onClick={() => setIsAddCowModalOpen(false)}
+                className="rounded-lg p-1 text-ink-400 hover:bg-ink-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-ink-500">
+              Nayi cow ka naam ya tag daalo — ye Mothers & Breeding tracker me aa jayegi.
+            </p>
+            <form onSubmit={handleAddCow} className="mt-4 space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-ink-700">Cow Name / Tag *</label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={newCowId}
+                  onChange={e => setNewCowId(e.target.value)}
+                  placeholder="e.g. G9 or Lakshmi"
+                  className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm focus:border-forest-600 focus:outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddCowModalOpen(false)}
+                  className="rounded-lg border border-ink-200 px-4 py-2 text-sm font-medium text-ink-700 hover:bg-ink-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-forest-600 px-4 py-2 text-sm font-semibold text-white hover:bg-forest-700"
+                >
+                  Add Cow
                 </button>
               </div>
             </form>

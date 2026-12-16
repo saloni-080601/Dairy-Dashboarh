@@ -1,4 +1,6 @@
 import React from 'react';
+import { format, parseISO, addDays } from 'date-fns';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
 
 const formatRupees = (amount: number) =>
@@ -16,7 +18,15 @@ const formatDate = (date: string) =>
   }).format(new Date(`${date}T00:00:00`));
 
 export const DailySummaryCard: React.FC = () => {
-  const { selectedDate, selectedDayRecord } = useDairy();
+  const { selectedDate, setSelectedDate, selectedDayRecord } = useDairy();
+
+  const shiftDay = (days: number) => {
+    try {
+      setSelectedDate(format(addDays(parseISO(selectedDate), days), 'yyyy-MM-dd'));
+    } catch {
+      // ignore invalid date
+    }
+  };
 
   const morningEntries = selectedDayRecord?.morningEntries || [];
   const eveningEntries = selectedDayRecord?.eveningEntries || [];
@@ -71,7 +81,32 @@ export const DailySummaryCard: React.FC = () => {
         <div className="flex flex-col gap-4 border-b border-ink-100 px-5 py-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Selected day</p>
-            <h3 className="mt-1 text-base font-semibold text-ink-900">{formatDate(selectedDate)}</h3>
+            <div className="mt-1 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => shiftDay(-1)}
+                aria-label="Previous day"
+                className="rounded-lg border border-ink-200 p-2 text-ink-600 transition hover:bg-ink-100"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(event) => setSelectedDate(event.target.value)}
+                className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-semibold text-ink-900 focus:border-forest-600 focus:outline-none"
+                aria-label="Select day"
+              />
+              <button
+                type="button"
+                onClick={() => shiftDay(1)}
+                aria-label="Next day"
+                className="rounded-lg border border-ink-200 p-2 text-ink-600 transition hover:bg-ink-100"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-ink-400">{formatDate(selectedDate)}</p>
           </div>
           <div className="grid grid-cols-3 gap-4 sm:gap-8">
             <div>
