@@ -205,6 +205,25 @@ export function calculateCalfAge(dobStr: string): { text: string; totalDays: num
   }
 }
 
+export const DEWORMING_INTERVAL_OPTIONS = [21, 30, 45, 90];
+export const DEFAULT_DEWORMING_INTERVAL_DAYS = 30;
+
+// Next deworming = latest deworming date + the calf's deworming interval.
+export function getNextDewormingDate(
+  dewormings: { date: string }[] | undefined,
+  intervalDays?: number
+): string | null {
+  if (!dewormings?.length) return null;
+  const latest = [...dewormings].map(d => d.date).sort().pop();
+  if (!latest) return null;
+  const interval = intervalDays && intervalDays > 0 ? intervalDays : DEFAULT_DEWORMING_INTERVAL_DAYS;
+  try {
+    return format(addDays(parseISO(latest), interval), 'yyyy-MM-dd');
+  } catch {
+    return null;
+  }
+}
+
 export interface ReproductionCycleAnalysis {
   daysSinceCalving: number;
   restingProgress: number; // 0 to 100
@@ -406,7 +425,7 @@ export function generateSampleCalves(): CalfRecord[] {
       milk_intake_liters: 4.0,
       feed_type: 'milk_and_starter',
       colostrum_fed: true,
-      deworming_date: format(subDays(now, 10), 'yyyy-MM-dd'),
+      dewormings: [{ date: format(subDays(now, 10), 'yyyy-MM-dd'), medicine: 'Albendazole' }],
       vaccines_given: 'Colostrum Day-1, Vitamin A-D3 Tonic',
       notes: 'G1 heifer calf. Healthy and active; drinking 4 L of milk and eating 150 g of starter daily.',
       created_at: new Date().toISOString(),
@@ -428,7 +447,10 @@ export function generateSampleCalves(): CalfRecord[] {
       milk_intake_liters: 2.5,
       feed_type: 'milk_and_starter',
       colostrum_fed: true,
-      deworming_date: format(subDays(now, 20), 'yyyy-MM-dd'),
+      dewormings: [
+        { date: format(subDays(now, 25), 'yyyy-MM-dd'), medicine: 'Albendazole' },
+        { date: format(subDays(now, 20), 'yyyy-MM-dd'), medicine: 'Fenbendazole' },
+      ],
       vaccines_given: 'Albendazole Dewormer, FMD 1st Shot',
       notes: 'G2 bull calf. Milk has been reduced; eating calf starter and fresh berseem well.',
       created_at: new Date().toISOString(),
@@ -450,7 +472,7 @@ export function generateSampleCalves(): CalfRecord[] {
       milk_intake_liters: 0,
       feed_type: 'concentrate_and_fodder',
       colostrum_fed: true,
-      deworming_date: format(subDays(now, 30), 'yyyy-MM-dd'),
+      dewormings: [{ date: format(subDays(now, 30), 'yyyy-MM-dd'), medicine: 'Ivermectin' }],
       vaccines_given: 'FMD, Black Quarter (BQ), Brucellosis C-19',
       notes: 'G4 heifer. Fully weaned and eating 1.5 kg of concentrate with green fodder daily.',
       created_at: new Date().toISOString(),
@@ -472,7 +494,10 @@ export function generateSampleCalves(): CalfRecord[] {
       milk_intake_liters: 0,
       feed_type: 'concentrate_and_fodder',
       colostrum_fed: true,
-      deworming_date: format(subDays(now, 45), 'yyyy-MM-dd'),
+      dewormings: [
+        { date: format(subDays(now, 60), 'yyyy-MM-dd'), medicine: 'Fenbendazole' },
+        { date: format(subDays(now, 45), 'yyyy-MM-dd'), medicine: 'Albendazole' },
+      ],
       vaccines_given: 'Full Annual Herd Vaccination',
       notes: 'G6 heifer weighing 245 kg; preparing for AI with sexed semen at the next heat cycle.',
       created_at: new Date().toISOString(),

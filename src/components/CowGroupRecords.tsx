@@ -260,54 +260,45 @@ export const CowGroupRecords: React.FC = () => {
   // -------------------------------------------------------------
   const historyRows = useMemo(() => {
     const cowNameById = new Map(cows.map(cow => [cow.id, cow.name]));
-    const entriesByDate = new Map<string, Map<string, { morning?: number; evening?: number }>>();
+    const totalsByDate = new Map<string, Map<string, number>>();
 
     cowRecords
       .filter(record => record.date.startsWith(month))
       .forEach(record => {
         const cName = cowNameById.get(record.cowId) || record.cowId.replace('sheet-', '');
         if (!cName) return;
-        if (!entriesByDate.has(record.date)) entriesByDate.set(record.date, new Map());
-        const cowsForDate = entriesByDate.get(record.date)!;
-        if (!cowsForDate.has(cName)) cowsForDate.set(cName, {});
-        cowsForDate.get(cName)![record.session] = record.quantity;
+        if (!totalsByDate.has(record.date)) totalsByDate.set(record.date, new Map());
+        const totalsForDate = totalsByDate.get(record.date)!;
+        totalsForDate.set(cName, (totalsForDate.get(cName) ?? 0) + record.quantity);
       });
 
-    const dates = new Set(entriesByDate.keys());
-    return [...dates]
+    return [...totalsByDate.keys()]
       .sort((a, b) => b.localeCompare(a))
       .map(date => {
-        const manual = entriesByDate.get(date);
-        const selectedManual = manual?.get(selectedCow);
-        const morning = selectedManual?.morning ?? null;
-        const evening = selectedManual?.evening ?? null;
+        const totalsForDate = totalsByDate.get(date)!;
+        const groupTotals: Record<string, number | null> = {};
+        for (const cow of cows) {
+          groupTotals[cow.name] = totalsForDate.get(cow.name) ?? null;
+        }
         let dayTotal = 0;
-        manual?.forEach(sessions => {
-          dayTotal += (sessions.morning ?? 0) + (sessions.evening ?? 0);
-        });
+        totalsForDate.forEach(value => { dayTotal += value; });
         return {
           date,
-          morning,
-          evening,
-          cowTotal: (morning ?? 0) + (evening ?? 0),
-          dayTotal,
+          groupTotals,
+          dayTotal: Number(dayTotal.toFixed(1)),
         };
       });
-  }, [month, cowRecords, cows, selectedCow]);
+  }, [month, cowRecords, cows]);
 
-  const monthTotals = useMemo(
-    () =>
-      historyRows.reduce(
-        (sum, row) => ({
-          morning: sum.morning + (row.morning ?? 0),
-          evening: sum.evening + (row.evening ?? 0),
-          cowTotal: sum.cowTotal + row.cowTotal,
-          dayTotal: sum.dayTotal + row.dayTotal,
-        }),
-        { morning: 0, evening: 0, cowTotal: 0, dayTotal: 0 }
-      ),
-    [historyRows]
-  );
+  const monthTotals = useMemo(() => {
+    const groupTotals: Record<string, number> = {};
+    for (const cow of cows) {
+      const sum = historyRows.reduce((total, row) => total + (row.groupTotals[cow.name] ?? 0), 0);
+      groupTotals[cow.name] = Number(sum.toFixed(1));
+    }
+    const dayTotal = Number(historyRows.reduce((total, row) => total + row.dayTotal, 0).toFixed(1));
+    return { groupTotals, dayTotal };
+  }, [historyRows, cows]);
 
   // Lifetime stats for the currently selected cow (from beginning to now)
   const cowLifetimeStats = useMemo(() => {
@@ -853,7 +844,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-amber-700">
                   <Sparkles className="h-3.5 w-3.5" /> Daily Average per Cow
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
                   {litres(dailyTotals.averagePerCow)}
                 </p>
                 <p className="mt-1 text-[11px] text-ink-500">Day total ÷ cows milked</p>
@@ -863,7 +854,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-forest-200">
                   <Sparkles className="h-3.5 w-3.5 text-forest-300" /> Day Grand Total
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-white">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-white sm:text-2xl">
                   {litres(dailyTotals.dayTotal)}
                 </p>
                 <p className="mt-1 text-[11px] text-forest-200">Morning + Evening sum</p>
@@ -873,7 +864,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-500">
                   <Users className="h-3.5 w-3.5" /> Cows Milked
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
                   {dailyTotals.milkedCowsCount} <span className="text-xs text-ink-400 font-normal">/ {dailyTotals.totalCowsCount}</span>
                 </p>
                 <p className="mt-1 text-[11px] text-ink-500">Active cows on this date</p>
@@ -1082,7 +1073,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
                   <Sparkles className="h-3.5 w-3.5" /> All Cows Daily Avg Milk
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
                   {litres(allCowsLifetimeStats.dailyAverage)}<span className="text-xs font-normal text-ink-500">/day</span>
                 </p>
                 <p className="mt-1 text-[11px] text-amber-800">Average combined collection per day</p>
@@ -1091,7 +1082,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
                   <Users className="h-3.5 w-3.5" /> All Cows Total Milk
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">{litres(allCowsLifetimeStats.totalMilk)}</p>
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">{litres(allCowsLifetimeStats.totalMilk)}</p>
                 <p className="mt-1 text-[11px] text-amber-800">Combined lifetime collection</p>
               </div>
 
@@ -1101,7 +1092,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
                   <Coins className="h-3.5 w-3.5" /> All Cows Revenue
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
                   ₹{allCowsLifetimeStats.revenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
                 <p className="mt-1 text-[11px] text-amber-800">Combined total @ ₹{overallAvgRate.toFixed(2)}/L</p>
@@ -1111,7 +1102,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
                   <TrendingUp className="h-3.5 w-3.5" /> All Cows Daily Avg Revenue
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
                   ₹{(allCowsLifetimeStats.dailyAverage * overallAvgRate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   <span className="text-xs font-normal text-ink-500">/day</span>
                 </p>
@@ -1156,7 +1147,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-700">
                   <Sparkles className="h-3.5 w-3.5 text-amber-600" /> {selectedCow} Daily Avg Milk
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
                   {litres(cowLifetimeStats.avgDaily)}
                   <span className="text-xs font-normal text-ink-500">/day</span>
                 </p>
@@ -1167,7 +1158,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-800">
                   <Droplets className="h-3.5 w-3.5" /> {selectedCow} Total Milk
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink-900">{litres(cowLifetimeStats.grandTotal)}</p>
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">{litres(cowLifetimeStats.grandTotal)}</p>
                 <p className="mt-1 text-[11px] text-ink-500 truncate">
                   {cowLifetimeStats.milkingDaysCount} days milking
                   {cowLifetimeStats.firstMilkingDate
@@ -1180,7 +1171,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-200">
                   <Coins className="h-3.5 w-3.5 text-forest-300" /> {selectedCow} Revenue
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-white">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-white sm:text-2xl">
                   ₹{cowRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
                 <p className="mt-1 text-[11px] text-forest-200 truncate">
@@ -1192,7 +1183,7 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-800">
                   <TrendingUp className="h-3.5 w-3.5" /> Daily Avg Revenue
                 </span>
-                <p className="mt-2 font-mono text-2xl font-bold text-forest-900">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-forest-900 sm:text-2xl">
                   ₹{cowDailyRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   <span className="text-xs font-normal text-forest-700">/day</span>
                 </p>
@@ -1205,13 +1196,13 @@ export const CowGroupRecords: React.FC = () => {
 
           {/* Date-wise Detailed History Table (Month-wise) */}
           <div className="panel overflow-hidden">
-            <div className="flex flex-col gap-3 border-b border-ink-100 bg-ink-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 border-b border-ink-100 bg-ink-50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <div>
                 <h4 className="text-sm font-semibold tracking-tight text-ink-900 sm:text-base">
-                  Day-by-Day Collection History ({selectedCow})
+                  Day-by-Day Collection History (All Cows)
                 </h4>
                 <p className="mt-0.5 text-xs text-ink-500">
-                  Showing daily morning &amp; evening records for {format(parseISO(`${month}-01`), 'MMMM yyyy')}
+                  Group-wise daily totals (G1, G2, G3…) and the combined total for {format(parseISO(`${month}-01`), 'MMMM yyyy')}
                 </p>
               </div>
 
@@ -1230,15 +1221,16 @@ export const CowGroupRecords: React.FC = () => {
               </div>
             </div>
 
+            {/* Table with a column for every group (scrolls sideways on small screens) */}
             <div className="overflow-x-auto">
-              <table className="data-table min-w-[720px] text-xs">
+              <table className="data-table min-w-[860px] text-xs">
                 <thead>
                   <tr>
-                    <th>Date</th>
-                    <th>{selectedCow} Morning</th>
-                    <th>{selectedCow} Evening</th>
-                    <th className="font-bold text-forest-800">{selectedCow} Total</th>
-                    <th className="font-bold text-ink-900">Day Grand Total</th>
+                    <th className="whitespace-nowrap">Date</th>
+                    {cows.map(cow => (
+                      <th key={cow.id} className="whitespace-nowrap text-center">{cow.name} Total</th>
+                    ))}
+                    <th className="whitespace-nowrap text-center font-bold text-forest-800">All Cows Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1247,19 +1239,17 @@ export const CowGroupRecords: React.FC = () => {
                       <td className="whitespace-nowrap font-medium text-ink-800">
                         {format(parseISO(day.date), 'dd-MMM-yyyy (EEE)')}
                       </td>
-                      <td className="font-mono">{litres(day.morning)}</td>
-                      <td className="font-mono">{litres(day.evening)}</td>
-                      <td className="font-mono font-semibold text-forest-800">
-                        {litres(day.cowTotal)}
-                      </td>
-                      <td className="font-mono font-bold text-ink-900">
+                      {cows.map(cow => (
+                        <td key={cow.id} className="text-center font-mono">{litres(day.groupTotals[cow.name])}</td>
+                      ))}
+                      <td className="text-center font-mono font-bold text-forest-800">
                         {litres(day.dayTotal)}
                       </td>
                     </tr>
                   ))}
                   {historyRows.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-10 text-center text-ink-400">
+                      <td colSpan={cows.length + 2} className="px-4 py-10 text-center text-ink-400">
                         No collection records for this month.
                       </td>
                     </tr>
@@ -1268,11 +1258,11 @@ export const CowGroupRecords: React.FC = () => {
                 {historyRows.length > 0 && (
                   <tfoot className="border-t-2 border-ink-200 bg-ink-50/90 font-bold text-ink-900">
                     <tr>
-                      <td>Month Total</td>
-                      <td className="font-mono">{litres(monthTotals.morning)}</td>
-                      <td className="font-mono">{litres(monthTotals.evening)}</td>
-                      <td className="font-mono text-forest-800 font-extrabold">{litres(monthTotals.cowTotal)}</td>
-                      <td className="font-mono text-forest-900 font-extrabold">{litres(monthTotals.dayTotal)}</td>
+                      <td className="whitespace-nowrap">Month Total</td>
+                      {cows.map(cow => (
+                        <td key={cow.id} className="text-center font-mono">{litres(monthTotals.groupTotals[cow.name])}</td>
+                      ))}
+                      <td className="text-center font-mono font-extrabold text-forest-900">{litres(monthTotals.dayTotal)}</td>
                     </tr>
                   </tfoot>
                 )}

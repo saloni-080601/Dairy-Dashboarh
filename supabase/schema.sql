@@ -215,12 +215,32 @@ CREATE TABLE IF NOT EXISTS public.calves (
     milk_intake_liters NUMERIC(4, 2) DEFAULT 0,
     feed_type VARCHAR(50) DEFAULT 'milk_and_starter',
     colostrum_fed BOOLEAN DEFAULT TRUE,
-    deworming_date DATE,
+    dewormings JSONB DEFAULT '[]'::jsonb,
+    next_deworming_date DATE,
+    deworming_interval_days INTEGER DEFAULT 30,
     vaccines_given TEXT,
     notes TEXT,
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
+
+-- Keep existing databases in sync when this schema is reapplied.
+ALTER TABLE public.calves
+    ADD COLUMN IF NOT EXISTS birth_weight NUMERIC(5, 2),
+    ADD COLUMN IF NOT EXISTS current_weight NUMERIC(5, 2),
+    ADD COLUMN IF NOT EXISTS sire_details TEXT,
+    ADD COLUMN IF NOT EXISTS stage VARCHAR(30) NOT NULL DEFAULT 'milk_fed',
+    ADD COLUMN IF NOT EXISTS health_status VARCHAR(30) NOT NULL DEFAULT 'healthy',
+    ADD COLUMN IF NOT EXISTS milk_intake_liters NUMERIC(4, 2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS feed_type VARCHAR(50) DEFAULT 'milk_and_starter',
+    ADD COLUMN IF NOT EXISTS colostrum_fed BOOLEAN DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS dewormings JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS next_deworming_date DATE,
+    ADD COLUMN IF NOT EXISTS deworming_interval_days INTEGER DEFAULT 30,
+    ADD COLUMN IF NOT EXISTS vaccines_given TEXT,
+    ADD COLUMN IF NOT EXISTS notes TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW()),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW());
 
 CREATE INDEX IF NOT EXISTS idx_calves_mother_id ON public.calves (mother_id);
 CREATE INDEX IF NOT EXISTS idx_calves_dob ON public.calves (dob DESC);

@@ -152,6 +152,11 @@ export type CalfStage = 'milk_fed' | 'weaned' | 'heifer' | 'bull_calf' | 'sold' 
 export type CalfHealthStatus = 'healthy' | 'treatment' | 'vaccinated' | 'sick';
 export type CalfFeedType = 'only_milk' | 'milk_and_starter' | 'concentrate_and_fodder' | 'grazing';
 
+export interface DewormingEntry {
+  date: string; // YYYY-MM-DD
+  medicine?: string;
+}
+
 export interface CalfRecord {
   id: string;
   tag_number: string;
@@ -168,7 +173,9 @@ export interface CalfRecord {
   milk_intake_liters?: number;
   feed_type?: CalfFeedType;
   colostrum_fed?: boolean;
-  deworming_date?: string;
+  dewormings?: DewormingEntry[];
+  next_deworming_date?: string; // YYYY-MM-DD, set manually by the user
+  deworming_interval_days?: number;
   vaccines_given?: string;
   notes?: string;
   created_at?: string;
@@ -191,7 +198,9 @@ export interface CalfRecordInput {
   milk_intake_liters?: number;
   feed_type?: CalfFeedType;
   colostrum_fed?: boolean;
-  deworming_date?: string;
+  dewormings?: DewormingEntry[];
+  next_deworming_date?: string; // YYYY-MM-DD, set manually by the user
+  deworming_interval_days?: number;
   vaccines_given?: string;
   notes?: string;
 }
