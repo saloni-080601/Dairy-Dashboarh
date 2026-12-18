@@ -277,6 +277,20 @@ CREATE TABLE IF NOT EXISTS public.cow_breeding (
     updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
+ALTER TABLE public.cow_breeding
+    ADD COLUMN IF NOT EXISTS last_heat_date DATE,
+    ADD COLUMN IF NOT EXISTS ai_date DATE,
+    ADD COLUMN IF NOT EXISTS ai_sire_code VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS ai_technician VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS pd_date DATE,
+    ADD COLUMN IF NOT EXISTS is_pregnant BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS expected_calving_date DATE,
+    ADD COLUMN IF NOT EXISTS expected_dry_date DATE,
+    ADD COLUMN IF NOT EXISTS next_heat_expected_date DATE,
+    ADD COLUMN IF NOT EXISTS notes TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW()),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW());
+
 CREATE INDEX IF NOT EXISTS idx_cow_breeding_cow_id ON public.cow_breeding (cow_id);
 CREATE INDEX IF NOT EXISTS idx_cow_breeding_status ON public.cow_breeding (status);
 CREATE INDEX IF NOT EXISTS idx_cow_breeding_next_calving ON public.cow_breeding (expected_calving_date);

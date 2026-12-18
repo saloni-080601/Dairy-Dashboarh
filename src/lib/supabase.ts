@@ -283,35 +283,67 @@ export async function deleteCalf(id: string): Promise<{ success: boolean; error?
 }
 
 // -----------------------------------------------------------------------------
-// Cow Breeding & Pregnancy Records Persistence
+// Cow breeding records are stored in Supabase; existing browser data is migrated once.
 // -----------------------------------------------------------------------------
 
-export function getLocalBreedingRecords(): CowBreedingRecord[] {
+async function migrateLocalBreedingRecords(client: SupabaseClient): Promise<string | undefined> {
+  let stored: string | null;
   try {
-    const stored = localStorage.getItem(STORAGE_KEY_BREEDING);
-    return stored ? JSON.parse(stored) as CowBreedingRecord[] : [];
+    stored = localStorage.getItem(STORAGE_KEY_BREEDING);
   } catch {
-    return [];
+    return 'Could not read existing mother/breeding records from this browser.';
   }
-}
+  if (!stored) return undefined;
 
-export function saveLocalBreedingRecords(records: CowBreedingRecord[]): void {
-  localStorage.setItem(STORAGE_KEY_BREEDING, JSON.stringify(records));
+  let localRecords: CowBreedingRecord[];
+  try {
+    localRecords = JSON.parse(stored) as CowBreedingRecord[];
+    if (!Array.isArray(localRecords)) throw new Error('Invalid breeding data format.');
+  } catch {
+    return 'Existing mother/breeding records could not be parsed. The local copy was kept.';
+  }
+
+  const { data: remoteRecords, error: fetchError } = await client.from('cow_breeding').select('id, cow_id');
+  if (fetchError) return fetchError.message;
+
+  const remoteIds = new Set((remoteRecords ?? []).map(record => String(record.id)));
+  const remoteCowIds = new Set((remoteRecords ?? []).map(record => String(record.cow_id)));
+  for (const record of localRecords) {
+    if (remoteIds.has(record.id) || remoteCowIds.has(record.cow_id)) continue;
+    const { error } = await client.from('cow_breeding').insert(record);
+    if (error) return `Could not migrate mother record ${record.cow_id}: ${error.message}`;
+    remoteIds.add(record.id);
+    remoteCowIds.add(record.cow_id);
+  }
+
+  try {
+    localStorage.removeItem(STORAGE_KEY_BREEDING);
+  } catch {
+    return 'Mother/breeding records were copied to Supabase, but the old browser copy could not be removed.';
+  }
+  return undefined;
 }
 
 export async function fetchBreedingRecords(): Promise<{ data: CowBreedingRecord[]; isLocal: boolean; error?: string }> {
-  return { data: getLocalBreedingRecords(), isLocal: true };
+  const client = getSupabaseClient();
+  if (!client) return { data: [], isLocal: false, error: 'Supabase is not configured.' };
+
+  try {
+    const migrationError = await migrateLocalBreedingRecords(client);
+    const { data, error } = await client.from('cow_breeding').select('*').order('last_calving_date', { ascending: false });
+    if (error) return { data: [], isLocal: false, error: error.message };
+    return { data: (data ?? []) as CowBreedingRecord[], isLocal: false, error: migrationError };
+  } catch (err) {
+    return { data: [], isLocal: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function saveBreedingRecord(
   input: CowBreedingInput
 ): Promise<{ success: boolean; data?: CowBreedingRecord; error?: string }> {
   const now = new Date().toISOString();
-  const localList = getLocalBreedingRecords();
-  const existing = input.id ? localList.find(b => b.id === input.id) : localList.find(b => b.cow_id === input.cow_id);
-
   const record: CowBreedingRecord = {
-    id: input.id || existing?.id || `breed-${input.cow_id}-${Date.now()}`,
+    id: input.id || `breed-${input.cow_id}-${Date.now()}`,
     cow_id: input.cow_id,
     last_calving_date: input.last_calving_date,
     status: input.status,
@@ -325,45 +357,106 @@ export async function saveBreedingRecord(
     expected_dry_date: input.expected_dry_date,
     next_heat_expected_date: input.next_heat_expected_date,
     notes: input.notes,
-    created_at: existing?.created_at || now,
     updated_at: now,
   };
 
-  const existingIdx = localList.findIndex(b => b.id === record.id || b.cow_id === record.cow_id);
-  if (existingIdx >= 0) localList[existingIdx] = record;
-  else localList.unshift(record);
-  saveLocalBreedingRecords(localList);
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Mother/breeding data was not saved.' };
 
-  return { success: true, data: record };
+  try {
+    const { data: existing, error: lookupError } = await client.from('cow_breeding')
+      .select('id').eq('cow_id', record.cow_id).maybeSingle();
+    if (lookupError) return { success: false, error: lookupError.message };
+
+    const result = existing
+      ? await client.from('cow_breeding').update(record).eq('id', existing.id).select('*').single()
+      : await client.from('cow_breeding').insert({ ...record, created_at: now }).select('*').single();
+    if (result.error) return { success: false, error: result.error.message };
+    return { success: true, data: result.data as CowBreedingRecord };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function deleteBreedingRecord(id: string): Promise<{ success: boolean; error?: string }> {
-  const localList = getLocalBreedingRecords().filter(b => b.id !== id);
-  saveLocalBreedingRecords(localList);
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Mother/breeding data was not deleted.' };
 
-  return { success: true };
+  try {
+    const { error } = await client.from('cow_breeding').delete().eq('id', id);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 const STORAGE_KEY_HERD_COWS = 'dairyflow_herd_cows';
 
-// Cows that were explicitly added by the user, stored independently of calves/breeding records.
-export function getHerdCows(): string[] {
+// Explicitly added mother cows are stored in the shared cows table.
+export async function fetchHerdCows(): Promise<{ data: string[]; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { data: [], error: 'Supabase is not configured.' };
+
+  let localCows: string[] = [];
   try {
     const stored = localStorage.getItem(STORAGE_KEY_HERD_COWS);
-    return stored ? JSON.parse(stored) as string[] : [];
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (!Array.isArray(parsed)) throw new Error('Invalid cow data format.');
+      localCows = parsed.map(String).map(id => id.trim()).filter(Boolean);
+    }
   } catch {
-    return [];
+    return { data: [], error: 'Existing mother records could not be read. The local copy was kept.' };
+  }
+
+  try {
+    const { data: rows, error } = await client.from('cows').select('id, name').order('name');
+    if (error) return { data: [], error: error.message };
+
+    const ids = new Set((rows ?? []).map(row => String(row.id)));
+    const names = new Set((rows ?? []).map(row => String(row.name).trim().toLowerCase()));
+    for (const id of localCows) {
+      if (ids.has(id) || names.has(id.toLowerCase())) continue;
+      const { error: insertError } = await client.from('cows').insert({ id, name: id });
+      if (insertError) return { data: Array.from(ids), error: `Could not migrate mother ${id}: ${insertError.message}` };
+      ids.add(id);
+      names.add(id.toLowerCase());
+    }
+
+    try {
+      if (localStorage.getItem(STORAGE_KEY_HERD_COWS)) localStorage.removeItem(STORAGE_KEY_HERD_COWS);
+    } catch {
+      return { data: Array.from(ids), error: 'Mother records were copied to Supabase, but the old browser copy could not be removed.' };
+    }
+    return { data: Array.from(ids) };
+  } catch (err) {
+    return { data: [], error: err instanceof Error ? err.message : String(err) };
   }
 }
 
-// Adds a cow to the herd registry (ignores blank or duplicate entries).
-export function addHerdCow(cowId: string): string[] {
+// Adds a cow to the shared herd registry (ignores an existing ID).
+export async function addHerdCow(cowId: string): Promise<{ success: boolean; id?: string; error?: string }> {
   const id = cowId.trim();
-  const list = getHerdCows();
-  if (!id || list.includes(id)) return list;
-  list.push(id);
-  localStorage.setItem(STORAGE_KEY_HERD_COWS, JSON.stringify(list));
-  return list;
+  if (!id) return { success: false, error: 'Enter a cow name or tag.' };
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured.' };
+
+  try {
+    const byId = await client.from('cows').select('id').eq('id', id).maybeSingle();
+    if (byId.error) return { success: false, error: byId.error.message };
+    if (byId.data) return { success: true, id: String(byId.data.id) };
+
+    const byName = await client.from('cows').select('id').eq('name', id).maybeSingle();
+    if (byName.error) return { success: false, error: byName.error.message };
+    if (byName.data) return { success: true, id: String(byName.data.id) };
+
+    const { data, error } = await client.from('cows').insert({ id, name: id }).select('id').single();
+    if (error) return { success: false, error: error.message };
+    return { success: true, id: String(data.id) };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function fetchCowCollection(): Promise<{ cows: CowProfileRecord[]; records: CowMilkRecord[]; error?: string }> {

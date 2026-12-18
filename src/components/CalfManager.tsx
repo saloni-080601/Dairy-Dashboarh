@@ -41,7 +41,7 @@ import {
   deleteCalf,
   fetchBreedingRecords,
   saveBreedingRecord,
-  getHerdCows,
+  fetchHerdCows,
   addHerdCow,
 } from '../lib/supabase';
 import {
@@ -180,15 +180,16 @@ export const CalfManager: React.FC = () => {
   const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
-      const [calvesRes, breedRes] = await Promise.all([
+      const [calvesRes, breedRes, cowsRes] = await Promise.all([
         fetchCalves(),
         fetchBreedingRecords(),
+        fetchHerdCows(),
       ]);
 
       setCalves(calvesRes.data);
-      setCalvesError(calvesRes.error || null);
+      setCalvesError([calvesRes.error, breedRes.error, cowsRes.error].filter(Boolean).join(' ') || null);
       setBreedingRecords(breedRes.data);
-      setHerdCows(getHerdCows());
+      setHerdCows(cowsRes.data);
 
     } finally {
       setLoading(false);
@@ -300,11 +301,17 @@ export const CalfManager: React.FC = () => {
     [cowList, breedingRecords]
   );
 
-  const handleAddCow = (e: React.FormEvent) => {
+  const handleAddCow = async (e: React.FormEvent) => {
     e.preventDefault();
     const id = newCowId.trim();
     if (!id) return;
-    setHerdCows(addHerdCow(id));
+    const result = await addHerdCow(id);
+    if (!result.success || !result.id) {
+      setCalvesError(result.error || 'Could not save the mother cow.');
+      return;
+    }
+    setHerdCows(previous => previous.includes(result.id!) ? previous : [...previous, result.id!]);
+    setCalvesError(null);
     setNewCowId('');
     setIsAddCowModalOpen(false);
   };
@@ -393,6 +400,17 @@ export const CalfManager: React.FC = () => {
       return;
     }
 
+    let motherId = formMotherId;
+    if (isNewMother) {
+      const motherResult = await addHerdCow(formMotherId);
+      if (!motherResult.success || !motherResult.id) {
+        setFormError(motherResult.error || 'Could not save the mother cow.');
+        return;
+      }
+      motherId = motherResult.id;
+      setHerdCows(previous => previous.includes(motherResult.id!) ? previous : [...previous, motherResult.id!]);
+    }
+
     setIsSaving(true);
     setFormError(null);
 
@@ -409,7 +427,7 @@ export const CalfManager: React.FC = () => {
       id: editingCalf?.id,
       tag_number: formTag.trim(),
       name: formName.trim() || formTag.trim(),
-      mother_id: formMotherId,
+      mother_id: motherId,
       gender: formGender,
       breed: formBreed,
       dob: formDob,
@@ -494,6 +512,8 @@ export const CalfManager: React.FC = () => {
     if (res.success) {
       setIsBreedingModalOpen(false);
       loadAllData();
+    } else {
+      setCalvesError(res.error || 'Could not save mother/breeding data.');
     }
   };
 
@@ -506,7 +526,7 @@ export const CalfManager: React.FC = () => {
       </div>
       {calvesError && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          Supabase calf data: {calvesError}
+          Supabase mother/calf data: {calvesError}
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
