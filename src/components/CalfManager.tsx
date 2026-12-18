@@ -109,6 +109,7 @@ export const CalfManager: React.FC = () => {
   const [breedingRecords, setBreedingRecords] = useState<CowBreedingRecord[]>([]);
   const [herdCows, setHerdCows] = useState<string[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [calvesError, setCalvesError] = useState<string | null>(null);
   // Canonical herd groups plus any extra cows found in the records, ordered G1→G8.
   const cowList = useMemo(() => {
     const ids = new Set<string>([
@@ -185,6 +186,7 @@ export const CalfManager: React.FC = () => {
       ]);
 
       setCalves(calvesRes.data);
+      setCalvesError(calvesRes.error || null);
       setBreedingRecords(breedRes.data);
       setHerdCows(getHerdCows());
 
@@ -438,7 +440,12 @@ export const CalfManager: React.FC = () => {
 
   // Handle delete calf
   const handleDeleteCalf = async (id: string) => {
-    await deleteCalf(id);
+    const result = await deleteCalf(id);
+    if (!result.success) {
+      setCalvesError(result.error || 'Could not delete the calf record.');
+      setDeleteConfirmId(null);
+      return;
+    }
     setDeleteConfirmId(null);
     loadAllData();
   };
@@ -497,6 +504,11 @@ export const CalfManager: React.FC = () => {
         <h3 className="text-sm font-bold text-ink-900">Herd Overview</h3>
         <p className="text-xs text-ink-500">Calf counts, daily milk feeding, and breeding status at a glance.</p>
       </div>
+      {calvesError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          Supabase calf data: {calvesError}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-sky-100 bg-sky-50/70 p-3 shadow-panel">
           <div className="flex items-center gap-2 text-sky-700">

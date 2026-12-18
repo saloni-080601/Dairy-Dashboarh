@@ -135,62 +135,95 @@ function saveLocalExpense(expense: DairyExpense): void {
 }
 
 // -----------------------------------------------------------------------------
-// Calf Records Persistence (Supabase + LocalStorage Fallback)
+// Calf records are stored in Supabase. Existing local records are migrated once.
 // -----------------------------------------------------------------------------
 
-export function getLocalCalves(): CalfRecord[] {
+async function migrateLocalCalves(client: SupabaseClient): Promise<string | undefined> {
+  let stored: string | null;
   try {
-    const stored = localStorage.getItem(STORAGE_KEY_CALVES);
-    const calves = stored ? JSON.parse(stored) as CalfRecord[] : [];
-    const demoIds = new Set(['calf-g1-01', 'calf-g2-01', 'calf-g4-01', 'calf-g6-01', 'calf-g1-old']);
-
-    let changed = false;
-    const userCalves = calves
-      .filter(calf => {
-        const keep = !demoIds.has(calf.id);
-        if (!keep) changed = true;
-        return keep;
-      })
-      .map(calf => {
-        // Migrate the old 'deworming_date' / 'deworming_dates' fields into deworming entries.
-        const legacy = calf as CalfRecord & { deworming_date?: string; deworming_dates?: string[] };
-        if (calf.dewormings?.length) return calf;
-
-        const dates = legacy.deworming_dates?.length
-          ? legacy.deworming_dates
-          : legacy.deworming_date
-            ? [legacy.deworming_date]
-            : [];
-
-        if (dates.length) {
-          changed = true;
-          return { ...calf, dewormings: dates.map(date => ({ date })) };
-        }
-        return calf;
-      });
-
-    if (changed) saveLocalCalves(userCalves);
-    return userCalves;
+    stored = localStorage.getItem(STORAGE_KEY_CALVES);
   } catch {
-    return [];
+    return 'Could not read existing calf records from this browser.';
   }
-}
+  if (!stored) return undefined;
 
-export function saveLocalCalves(calves: CalfRecord[]): void {
-  localStorage.setItem(STORAGE_KEY_CALVES, JSON.stringify(calves));
+  let localCalves: CalfRecord[];
+  try {
+    localCalves = JSON.parse(stored) as CalfRecord[];
+    if (!Array.isArray(localCalves)) throw new Error('Invalid calf data format.');
+  } catch {
+    return 'Existing calf records could not be parsed. The local copy was kept.';
+  }
+
+  const demoIds = new Set(['calf-g1-01', 'calf-g2-01', 'calf-g4-01', 'calf-g6-01', 'calf-g1-old']);
+  const userCalves = localCalves.filter(calf => !demoIds.has(calf.id));
+  const { data: remoteCalves, error: fetchError } = await client
+    .from('calves').select('id, tag_number');
+  if (fetchError) return fetchError.message;
+
+  const remoteIds = new Set((remoteCalves ?? []).map(calf => String(calf.id)));
+  const remoteTags = new Set((remoteCalves ?? []).map(calf => String(calf.tag_number).trim().toLowerCase()));
+
+  for (const localCalf of userCalves) {
+    if (remoteIds.has(localCalf.id) || remoteTags.has(localCalf.tag_number.trim().toLowerCase())) continue;
+
+    const legacy = localCalf as CalfRecord & { deworming_date?: string; deworming_dates?: string[] };
+    const currentCalf = { ...legacy };
+    delete currentCalf.deworming_date;
+    delete currentCalf.deworming_dates;
+    const oldDewormingDates = legacy.deworming_dates?.length
+      ? legacy.deworming_dates
+      : legacy.deworming_date ? [legacy.deworming_date] : [];
+    const calfToInsert = {
+      ...currentCalf,
+      dewormings: localCalf.dewormings?.length
+        ? localCalf.dewormings
+        : oldDewormingDates.map(date => ({ date })),
+      deworming_interval_days: localCalf.deworming_interval_days ?? DEFAULT_DEWORMING_INTERVAL_DAYS,
+    };
+    const { error } = await client.from('calves').insert(calfToInsert);
+    if (error) return `Could not migrate calf ${localCalf.tag_number}: ${error.message}`;
+    remoteIds.add(localCalf.id);
+    remoteTags.add(localCalf.tag_number.trim().toLowerCase());
+  }
+
+  try {
+    localStorage.removeItem(STORAGE_KEY_CALVES);
+  } catch {
+    return 'Calves were copied to Supabase, but the old browser copy could not be removed.';
+  }
+  return undefined;
 }
 
 export async function fetchCalves(): Promise<{ data: CalfRecord[]; isLocal: boolean; error?: string }> {
-  return { data: getLocalCalves(), isLocal: true };
+  const client = getSupabaseClient();
+  if (!client) return { data: [], isLocal: false, error: 'Supabase is not configured.' };
+
+  try {
+    const migrationError = await migrateLocalCalves(client);
+    const { data, error } = await client.from('calves').select('*').order('dob', { ascending: false });
+    if (error) return { data: [], isLocal: false, error: error.message };
+    return {
+      data: (data ?? []).map(row => ({
+        ...row,
+        birth_weight: row.birth_weight == null ? undefined : Number(row.birth_weight),
+        current_weight: row.current_weight == null ? undefined : Number(row.current_weight),
+        milk_intake_liters: row.milk_intake_liters == null ? undefined : Number(row.milk_intake_liters),
+        deworming_interval_days: row.deworming_interval_days == null ? undefined : Number(row.deworming_interval_days),
+        dewormings: row.dewormings ?? [],
+      })) as CalfRecord[],
+      isLocal: false,
+      error: migrationError,
+    };
+  } catch (err) {
+    return { data: [], isLocal: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function saveCalf(
   input: CalfRecordInput
 ): Promise<{ success: boolean; data?: CalfRecord; error?: string }> {
   const now = new Date().toISOString();
-  const localList = getLocalCalves();
-  const existing = input.id ? localList.find(c => c.id === input.id) : undefined;
-
   const calf: CalfRecord = {
     id: input.id || `calf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     tag_number: input.tag_number.trim(),
@@ -212,24 +245,41 @@ export async function saveCalf(
     deworming_interval_days: input.deworming_interval_days ?? DEFAULT_DEWORMING_INTERVAL_DAYS,
     vaccines_given: input.vaccines_given,
     notes: input.notes,
-    created_at: existing?.created_at || now,
     updated_at: now,
   };
 
-  // Always update local storage
-  const existingIdx = localList.findIndex(c => c.id === calf.id);
-  if (existingIdx >= 0) localList[existingIdx] = calf;
-  else localList.unshift(calf);
-  saveLocalCalves(localList);
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Calf records were not saved.' };
 
-  return { success: true, data: calf };
+  try {
+    const { data, error } = input.id
+      ? await client.from('calves').update(calf).eq('id', calf.id).select('*').single()
+      : await client.from('calves').insert({ ...calf, created_at: now }).select('*').single();
+    if (error) return { success: false, error: error.message };
+    return { success: true, data: {
+      ...data,
+      birth_weight: data.birth_weight == null ? undefined : Number(data.birth_weight),
+      current_weight: data.current_weight == null ? undefined : Number(data.current_weight),
+      milk_intake_liters: data.milk_intake_liters == null ? undefined : Number(data.milk_intake_liters),
+      deworming_interval_days: data.deworming_interval_days == null ? undefined : Number(data.deworming_interval_days),
+      dewormings: data.dewormings ?? [],
+    } as CalfRecord };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function deleteCalf(id: string): Promise<{ success: boolean; error?: string }> {
-  const localList = getLocalCalves().filter(c => c.id !== id);
-  saveLocalCalves(localList);
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Calf records were not deleted.' };
 
-  return { success: true };
+  try {
+    const { error } = await client.from('calves').delete().eq('id', id);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 // -----------------------------------------------------------------------------
