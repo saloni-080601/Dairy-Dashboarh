@@ -739,14 +739,14 @@ export const ExpensesManager: React.FC = () => {
               className="flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>+ Cow Expense</span>
+              <span>Cow Expense</span>
             </button>
             <button
               onClick={() => handleOpenAddModal('dairy')}
               className="flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-800 transition hover:bg-sky-100"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>+ Dairy Expense</span>
+              <span>Dairy Expense</span>
             </button>
           </div>
         </div>
@@ -857,7 +857,7 @@ export const ExpensesManager: React.FC = () => {
                       onClick={() => handleOpenAddModal('cow')}
                       className="mt-3 inline-flex items-center gap-1 rounded-lg bg-forest-800 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-forest-900"
                     >
-                      <Plus className="h-3.5 w-3.5" /> + Add First Expense
+                      <Plus className="h-3.5 w-3.5" />  Add First Expense
                     </button>
                   </td>
                 </tr>

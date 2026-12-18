@@ -604,7 +604,7 @@ export const CalfManager: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-lg bg-forest-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-forest-900"
           >
             <Plus className="h-4 w-4" />
-            + Add Calf
+            Add Calf
           </button>
           <button
             onClick={() => handleOpenBreedingModal()}
@@ -719,7 +719,7 @@ export const CalfManager: React.FC = () => {
                 onClick={() => handleOpenAddCalf()}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-forest-800 px-4 py-2 text-xs font-semibold text-white"
               >
-                <Plus className="h-3.5 w-3.5" /> + Add Calf
+                <Plus className="h-3.5 w-3.5" />  Add Calf
               </button>
             </div>
           ) : (
@@ -1024,7 +1024,7 @@ export const CalfManager: React.FC = () => {
                       className="inline-flex items-center gap-1 text-xs font-semibold text-forest-700 hover:text-forest-900"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      + {summary.cow_id} Add calf for
+                       {summary.cow_id} Add calf for
                     </button>
                     <button
                       onClick={() => handleOpenBreedingModal(summary.cow_id)}
