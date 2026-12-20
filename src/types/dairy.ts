@@ -2,7 +2,7 @@ export type MilkSession = 'morning' | 'evening';
 
 export type FormulaMode = 'chart' | 'fat_snf' | 'fat_only' | 'base_differential';
 
-export type MilkType = 'cow' | 'buffalo' | 'auto';
+export type MilkType = 'cow' | 'buffalo';
 
 export interface MilkEntry {
   id: string;
@@ -246,6 +246,36 @@ export interface CowBreedingInput {
   expected_calving_date?: string;
   expected_dry_date?: string;
   next_heat_expected_date?: string;
+  notes?: string;
+}
+
+export type CowHealthRecordType = 'illness' | 'vaccination' | 'treatment' | 'checkup' | 'other';
+
+export interface CowHealthRecord {
+  id: string;
+  cow_id: string;
+  event_date: string;
+  record_type: CowHealthRecordType;
+  condition?: string;
+  vaccine_name?: string;
+  medicine?: string;
+  dosage?: string;
+  provider?: string;
+  notes?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CowHealthRecordInput {
+  id?: string;
+  cow_id: string;
+  event_date: string;
+  record_type: CowHealthRecordType;
+  condition?: string;
+  vaccine_name?: string;
+  medicine?: string;
+  dosage?: string;
+  provider?: string;
   notes?: string;
 }
 

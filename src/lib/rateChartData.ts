@@ -1,6 +1,7 @@
 /**
  * Dairy Rate Chart Data for GAAY (Cow) and BHAINS (Buffalo)
- * Fat rounded to 1 decimal (e.g. 3.2 to 5.5 for cow, 8.0 to 10.0 for buffalo)
+ * Fat rounded to 1 decimal. The 5.6–8.0 rates are available for both
+ * explicitly selected milk types; milk type is never inferred from fat or CLR.
  * CLR whole number (25 to 30)
  */
 
@@ -13,9 +14,60 @@ export interface RateChartLookupResult {
 }
 
 // -----------------------------------------------------------------------------
-// GAAY (Cow) Rate Chart: CLR (25-30) x Fat (3.2-5.5)
+// GAAY (Cow) base rates: CLR (25-30) x Fat (3.2-5.5)
 // -----------------------------------------------------------------------------
-export const DEFAULT_COW_RATE_CHART: Record<number, Record<string, number>> = {
+const MID_RATE_CHART: Record<number, Record<string, number>> = {
+  25: {
+    '5.5': 45.32, '5.6': 46.48, '5.7': 47.31, '5.8': 48.14, '5.9': 48.97, '6.0': 49.80,
+    '6.1': 50.63, '6.2': 51.46, '6.3': 53.55, '6.4': 54.40, '6.5': 55.25,
+    '6.6': 56.10, '6.7': 56.95, '6.8': 57.80, '6.9': 58.65, '7.0': 60.90,
+    '7.1': 61.77, '7.2': 62.64, '7.3': 63.51, '7.4': 64.38, '7.5': 65.25,
+    '7.6': 66.12, '7.7': 66.99, '7.8': 67.86, '7.9': 68.73, '8.0': 69.60,
+  },
+  26: {
+    '5.5': 46.92, '5.6': 47.60, '5.7': 48.45, '5.8': 50.46, '5.9': 51.33, '6.0': 52.20,
+    '6.1': 53.07, '6.2': 53.94, '6.3': 54.81, '6.4': 55.68, '6.5': 56.55,
+    '6.6': 57.42, '6.7': 58.29, '6.8': 59.16, '6.9': 60.03, '7.0': 60.90,
+    '7.1': 61.77, '7.2': 62.64, '7.3': 64.97, '7.4': 65.86, '7.5': 66.75,
+    '7.6': 67.64, '7.7': 68.53, '7.8': 69.42, '7.9': 70.31, '8.0': 71.20,
+  },
+  27: {
+    '5.5': 48.89, '5.6': 48.72, '5.7': 49.59, '5.8': 50.46, '5.9': 51.33, '6.0': 53.40,
+    '6.1': 54.29, '6.2': 55.18, '6.3': 56.07, '6.4': 56.96, '6.5': 57.85,
+    '6.6': 58.74, '6.7': 59.63, '6.8': 60.52, '6.9': 61.41, '7.0': 62.30,
+    '7.1': 63.19, '7.2': 64.08, '7.3': 64.97, '7.4': 65.86, '7.5': 66.75,
+    '7.6': 67.64, '7.7': 68.53, '7.8': 69.42, '7.9': 70.31, '8.0': 71.20,
+  },
+  28: {
+    '5.5': 49.76, '5.6': 49.84, '5.7': 50.73, '5.8': 51.62, '5.9': 52.51, '6.0': 53.40,
+    '6.1': 54.29, '6.2': 55.18, '6.3': 56.07, '6.4': 56.96, '6.5': 57.85,
+    '6.6': 58.74, '6.7': 59.63, '6.8': 60.52, '6.9': 61.41, '7.0': 62.30,
+    '7.1': 63.19, '7.2': 64.08, '7.3': 64.97, '7.4': 65.86, '7.5': 66.75,
+    '7.6': 67.64, '7.7': 68.53, '7.8': 69.42, '7.9': 70.31, '8.0': 71.20,
+  },
+  29: {
+    '5.5': 50.46, '5.6': 49.84, '5.7': 50.73, '5.8': 51.62, '5.9': 52.51, '6.0': 53.40,
+    '6.1': 54.29, '6.2': 55.18, '6.3': 56.07, '6.4': 56.96, '6.5': 57.85,
+    '6.6': 58.74, '6.7': 59.63, '6.8': 60.52, '6.9': 61.41, '7.0': 62.30,
+    '7.1': 63.19, '7.2': 64.08, '7.3': 64.97, '7.4': 65.86, '7.5': 66.75,
+    '7.6': 67.64, '7.7': 68.53, '7.8': 69.42, '7.9': 70.31, '8.0': 71.20,
+  },
+  30: {
+    '5.5': 50.46, '5.6': 49.84, '5.7': 50.73, '5.8': 51.62, '5.9': 52.51, '6.0': 53.40,
+    '6.1': 54.29, '6.2': 55.18, '6.3': 56.07, '6.4': 56.96, '6.5': 57.85,
+    '6.6': 58.74, '6.7': 59.63, '6.8': 60.52, '6.9': 61.41, '7.0': 62.30,
+    '7.1': 63.19, '7.2': 64.08, '7.3': 64.97, '7.4': 65.86, '7.5': 66.75,
+    '7.6': 67.64, '7.7': 68.53, '7.8': 69.42, '7.9': 70.31, '8.0': 71.20,
+  },
+};
+
+const mergeRateChart = (
+  base: Record<number, Record<string, number>>
+): Record<number, Record<string, number>> => Object.fromEntries(
+  Object.entries(base).map(([clr, rates]) => [Number(clr), { ...rates, ...MID_RATE_CHART[Number(clr)] }])
+);
+
+const BASE_COW_RATE_CHART: Record<number, Record<string, number>> = {
   25: {
     '3.2': 17.48, '3.3': 17.67, '3.4': 17.87, '3.5': 18.06, '3.6': 18.26,
     '3.7': 18.45, '3.8': 18.65, '3.9': 18.84, '4.0': 19.04, '4.1': 19.23,
@@ -61,9 +113,9 @@ export const DEFAULT_COW_RATE_CHART: Record<number, Record<string, number>> = {
 };
 
 // -----------------------------------------------------------------------------
-// BHAINS (Buffalo) Rate Chart: CLR (25-30) x Fat (8.0-10.0)
+// BHAINS (Buffalo) base rates: CLR (25-30) x Fat (8.0-10.0)
 // -----------------------------------------------------------------------------
-export const DEFAULT_BUFFALO_RATE_CHART: Record<number, Record<string, number>> = {
+const BASE_BUFFALO_RATE_CHART: Record<number, Record<string, number>> = {
   25: {
     '8.0': 69.60, '8.1': 70.47, '8.2': 71.34, '8.3': 72.21, '8.4': 73.08,
     '8.5': 75.65, '8.6': 76.54, '8.7': 77.43, '8.8': 78.32, '8.9': 79.21,
@@ -108,14 +160,30 @@ export const DEFAULT_BUFFALO_RATE_CHART: Record<number, Record<string, number>> 
   }
 };
 
+export const DEFAULT_COW_RATE_CHART = mergeRateChart(BASE_COW_RATE_CHART);
+export const DEFAULT_BUFFALO_RATE_CHART = mergeRateChart(BASE_BUFFALO_RATE_CHART);
+
 const STORAGE_KEY_CUSTOM_COW = 'dairyflow_chart_cow';
 const STORAGE_KEY_CUSTOM_BUFFALO = 'dairyflow_chart_buffalo';
+
+const mergeStoredChart = (
+  defaults: Record<number, Record<string, number>>,
+  stored: Record<number, Record<string, number>>
+): Record<number, Record<string, number>> => {
+  const merged: Record<number, Record<string, number>> = Object.fromEntries(
+    Object.entries(defaults).map(([clr, rates]) => [Number(clr), { ...rates }])
+  );
+  for (const [clr, rates] of Object.entries(stored)) {
+    merged[Number(clr)] = { ...(merged[Number(clr)] || {}), ...rates };
+  }
+  return merged;
+};
 
 export function getStoredCowChart(): Record<number, Record<string, number>> {
   const stored = localStorage.getItem(STORAGE_KEY_CUSTOM_COW);
   if (stored) {
     try {
-      return JSON.parse(stored);
+      return mergeStoredChart(DEFAULT_COW_RATE_CHART, JSON.parse(stored));
     } catch {}
   }
   return DEFAULT_COW_RATE_CHART;
@@ -129,7 +197,7 @@ export function getStoredBuffaloChart(): Record<number, Record<string, number>> 
   const stored = localStorage.getItem(STORAGE_KEY_CUSTOM_BUFFALO);
   if (stored) {
     try {
-      return JSON.parse(stored);
+      return mergeStoredChart(DEFAULT_BUFFALO_RATE_CHART, JSON.parse(stored));
     } catch {}
   }
   return DEFAULT_BUFFALO_RATE_CHART;
@@ -157,7 +225,7 @@ export function calculateChartSNF(fat: number, clr: number): number {
 export function lookupRateFromChart(
   fat: number,
   clr: number,
-  forcedMilkType?: 'cow' | 'buffalo' | 'auto'
+  forcedMilkType: 'cow' | 'buffalo' = 'cow'
 ): RateChartLookupResult {
   if (fat <= 0 || clr <= 0) {
     return { rate: 0, snf: 0, milkType: 'cow', matchedInChart: false };
@@ -171,13 +239,8 @@ export function lookupRateFromChart(
   // Clamped CLR between 25 and 30 for chart lookup
   const clampedClr = Math.min(Math.max(roundedClr, 25), 30);
 
-  // Determine Milk Type:
-  // If forced is specified use it; otherwise auto-detect based on Fat:
-  // Buffalo milk typically has Fat >= 6.0, Cow milk has Fat < 6.0
-  const milkType: 'cow' | 'buffalo' =
-    forcedMilkType && forcedMilkType !== 'auto'
-      ? forcedMilkType
-      : fat >= 6.5 ? 'buffalo' : 'cow';
+  // Milk type comes from the user's choice, never from Fat or CLR.
+  const milkType = forcedMilkType;
 
   if (milkType === 'cow') {
     const cowChart = getStoredCowChart();

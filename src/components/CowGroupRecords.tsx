@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { format, parseISO, addDays, subDays } from 'date-fns';
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
   Calendar,
   CalendarRange,
   Plus,
@@ -25,7 +36,6 @@ import {
   saveCowMilkRecord as saveCowMilkRecordApi,
   getSupabaseClient,
 } from '../lib/supabase';
-import { COW_GROUPS, COW_GROUP_DAYS } from '../lib/cowGroupData';
 
 interface CowProfile {
   id: string;
@@ -46,6 +56,25 @@ const litres = (value: number | null | undefined) => (value == null ? '—' : `$
 
 const STORAGE_KEY_COWS = 'dairy_cows_list';
 const STORAGE_KEY_COW_RECORDS = 'dairy_cow_records';
+
+function removeSeededCowSheetData() {
+  try {
+    const storedRecords = localStorage.getItem(STORAGE_KEY_COW_RECORDS);
+    const records = storedRecords ? JSON.parse(storedRecords) as CowMilkRecord[] : [];
+    const userRecords = Array.isArray(records) ? records.filter(record => !record.id.startsWith('seed-')) : [];
+    localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(userRecords));
+
+    const storedCows = localStorage.getItem(STORAGE_KEY_COWS);
+    const cows = storedCows ? JSON.parse(storedCows) as CowProfile[] : [];
+    if (Array.isArray(cows)) {
+      const userCowIds = new Set(userRecords.map(record => record.cowId));
+      const remainingCows = cows.filter(cow => !/^sheet-G(?:1|2|3|4|6|7|8)$/.test(cow.id) || userCowIds.has(cow.id));
+      localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(remainingCows));
+    }
+  } catch {
+    // Keep malformed legacy data intact; it is no longer used by the Cow Sheet.
+  }
+}
 
 export const CowGroupRecords: React.FC = () => {
   const { dailyRecords, rateSettings } = useDairy();
@@ -70,6 +99,8 @@ export const CowGroupRecords: React.FC = () => {
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   });
+  const [chartMonth, setChartMonth] = useState('all');
+  const [chartType, setChartType] = useState<'line' | 'bar'>('line');
 
   // Selected date for Daily Collection & Entry Tab
   const [selectedDayDate, setSelectedDayDate] = useState<string>(localDate);
@@ -110,80 +141,31 @@ export const CowGroupRecords: React.FC = () => {
     setBulkQuantities({});
   }, [selectedDayDate, entrySession]);
 
-  // Load cows & records (Supabase with localStorage & default fallback)
+  // Load cows and records from Supabase only; never create local demo rows.
   useEffect(() => {
     let isActive = true;
     const load = async () => {
       setIsLoading(true);
+      removeSeededCowSheetData();
       const result = await fetchCowCollection();
       if (!isActive) return;
       if (result.error) {
         setLoadError(result.error);
-      } else {
-        setLoadError('');
+        setCows([]);
+        setCowRecords([]);
+        setIsLoading(false);
+        return;
       }
 
-      let loadedCows: CowProfile[] = [];
-      let loadedRecords: CowMilkRecord[] = [];
-
-      if (!result.error && result.cows.length > 0) {
-        loadedCows = result.cows;
-        loadedRecords = result.records.map(record => ({
-          id: record.id,
-          cowId: record.cow_id,
-          date: record.date,
-          session: record.session,
-          quantity: record.quantity,
-        }));
-        localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(loadedCows));
-        localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(loadedRecords));
-      } else {
-        // Fallback to localStorage
-        const savedCows = localStorage.getItem(STORAGE_KEY_COWS);
-        const savedRecords = localStorage.getItem(STORAGE_KEY_COW_RECORDS);
-        if (savedCows) {
-          try { loadedCows = JSON.parse(savedCows); } catch { loadedCows = []; }
-        }
-        if (savedRecords) {
-          try { loadedRecords = JSON.parse(savedRecords); } catch { loadedRecords = []; }
-        }
-
-        // Default seed from cowGroupData if still empty
-        if (loadedCows.length === 0) {
-          loadedCows = COW_GROUPS.map(name => ({ id: `sheet-${name}`, name }));
-          localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(loadedCows));
-        }
-
-        if (loadedRecords.length === 0) {
-          const seeded: CowMilkRecord[] = [];
-          for (const d of COW_GROUP_DAYS) {
-            for (const [groupName, vals] of Object.entries(d.groups)) {
-              const cow = loadedCows.find(c => c.name === groupName);
-              if (!cow) continue;
-              if (vals.morning != null) {
-                seeded.push({
-                  id: `seed-${cow.id}-${d.date}-m`,
-                  cowId: cow.id,
-                  date: d.date,
-                  session: 'morning',
-                  quantity: vals.morning,
-                });
-              }
-              if (vals.evening != null) {
-                seeded.push({
-                  id: `seed-${cow.id}-${d.date}-e`,
-                  cowId: cow.id,
-                  date: d.date,
-                  session: 'evening',
-                  quantity: vals.evening,
-                });
-              }
-            }
-          }
-          loadedRecords = seeded;
-          localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(loadedRecords));
-        }
-      }
+      setLoadError('');
+      const loadedCows: CowProfile[] = result.cows;
+      const loadedRecords: CowMilkRecord[] = result.records.map(record => ({
+        id: record.id,
+        cowId: record.cow_id,
+        date: record.date,
+        session: record.session,
+        quantity: record.quantity,
+      }));
 
       setCows(loadedCows);
       setCowRecords(loadedRecords);
@@ -364,6 +346,38 @@ export const CowGroupRecords: React.FC = () => {
     };
   }, [cowRecords, overallAvgRate]);
 
+  const chartCow = cows.find(cow => cow.name === selectedCow);
+  const chartMonths = useMemo(() => {
+    return Array.from(new Set(cowRecords
+      .filter(record => !chartCow || record.cowId === chartCow.id)
+      .map(record => record.date.slice(0, 7))))
+      .sort((a, b) => b.localeCompare(a));
+  }, [chartCow, cowRecords]);
+
+  const cowMilkChart = useMemo(() => {
+    if (!chartCow) return [];
+    const relevantRecords = cowRecords.filter(record =>
+      record.cowId === chartCow.id && (chartMonth === 'all' || record.date.startsWith(chartMonth))
+    );
+    const totalsByDate = new Map<string, number>();
+    for (const record of relevantRecords) {
+      totalsByDate.set(record.date, (totalsByDate.get(record.date) ?? 0) + record.quantity);
+    }
+    return [...totalsByDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, milk]) => ({ date, milk: Number(milk.toFixed(1)) }));
+  }, [chartCow, chartMonth, cowRecords]);
+
+  const cowMilkExtremes = useMemo(() => {
+    if (cowMilkChart.length === 0) return { highest: null, lowest: null, average: null };
+    const average = cowMilkChart.reduce((total, entry) => total + entry.milk, 0) / cowMilkChart.length;
+    return {
+      highest: cowMilkChart.reduce((best, entry) => entry.milk > best.milk ? entry : best),
+      lowest: cowMilkChart.reduce((best, entry) => entry.milk < best.milk ? entry : best),
+      average: Number(average.toFixed(1)),
+    };
+  }, [cowMilkChart]);
+
   // -------------------------------------------------------------
   // Actions: Save Cow, Save Milk Record, Delete Record
   // -------------------------------------------------------------
@@ -378,11 +392,14 @@ export const CowGroupRecords: React.FC = () => {
     setIsSaving(true);
     const result = await createCowProfile(name);
     setIsSaving(false);
+    if (result.error || !result.cow) {
+      setFormMessage(result.error || 'Could not save cow to Supabase.');
+      return;
+    }
 
-    const newCow: CowProfile = result.cow ?? { id: `local-cow-${Date.now()}`, name };
+    const newCow: CowProfile = result.cow;
     const updatedCows = [...cows, newCow];
     setCows(updatedCows);
-    localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(updatedCows));
 
     setEntryCowId(newCow.id);
     setSelectedCow(newCow.name);
@@ -405,6 +422,7 @@ export const CowGroupRecords: React.FC = () => {
 
       setIsSaving(true);
       const savedRecords: CowMilkRecord[] = [];
+      const saveErrors: string[] = [];
       for (const item of entries) {
         const result = await saveCowMilkRecordApi({
           cow_id: item.cow.id,
@@ -412,19 +430,21 @@ export const CowGroupRecords: React.FC = () => {
           session: entrySession,
           quantity: item.quantity,
         });
-        savedRecords.push(result.record
-          ? { id: result.record.id, cowId: result.record.cow_id, date: result.record.date, session: result.record.session, quantity: result.record.quantity }
-          : { id: `local-rec-${item.cow.id}-${selectedDayDate}-${entrySession}`, cowId: item.cow.id, date: selectedDayDate, session: entrySession, quantity: item.quantity });
+        if (result.record) {
+          savedRecords.push({ id: result.record.id, cowId: result.record.cow_id, date: result.record.date, session: result.record.session, quantity: result.record.quantity });
+        } else {
+          saveErrors.push(`${item.cow.name}: ${result.error || 'Supabase save failed.'}`);
+        }
       }
       setIsSaving(false);
       setCowRecords(current => {
         const savedKeys = new Set(savedRecords.map(record => `${record.cowId}:${record.date}:${record.session}`));
-        const updated = [...savedRecords, ...current.filter(record => !savedKeys.has(`${record.cowId}:${record.date}:${record.session}`))];
-        localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(updated));
-        return updated;
+        return [...savedRecords, ...current.filter(record => !savedKeys.has(`${record.cowId}:${record.date}:${record.session}`))];
       });
       setBulkQuantities({});
-      setFormMessage(`Saved ${savedRecords.length} ${entrySession} entr${savedRecords.length === 1 ? 'y' : 'ies'} for ${selectedDayDate}.`);
+      setFormMessage(saveErrors.length
+        ? `${savedRecords.length} saved; ${saveErrors.join(' ')}`
+        : `Saved ${savedRecords.length} ${entrySession} entr${savedRecords.length === 1 ? 'y' : 'ies'} for ${selectedDayDate}.`);
       return;
     }
 
@@ -455,30 +475,24 @@ export const CowGroupRecords: React.FC = () => {
       quantity: milkQuantity,
     });
     setIsSaving(false);
+    if (!result.record) {
+      setFormMessage(result.error || 'Could not save milk record to Supabase.');
+      return;
+    }
 
-    const saved: CowMilkRecord = result.record
-      ? {
-          id: result.record.id,
-          cowId: result.record.cow_id,
-          date: result.record.date,
-          session: result.record.session,
-          quantity: result.record.quantity,
-        }
-      : {
-          id: `local-rec-${targetCow.id}-${selectedDayDate}-${entrySession}`,
-          cowId: targetCow.id,
-          date: selectedDayDate,
-          session: entrySession,
-          quantity: milkQuantity,
-        };
+    const saved: CowMilkRecord = {
+      id: result.record.id,
+      cowId: result.record.cow_id,
+      date: result.record.date,
+      session: result.record.session,
+      quantity: result.record.quantity,
+    };
 
     setCowRecords(current => {
       const filtered = current.filter(
         record => !(record.cowId === saved.cowId && record.date === saved.date && record.session === saved.session)
       );
-      const updated = [saved, ...filtered];
-      localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(updated));
-      return updated;
+      return [saved, ...filtered];
     });
 
     setSelectedCow(targetCow.name);
@@ -501,18 +515,20 @@ export const CowGroupRecords: React.FC = () => {
   const handleDeleteRecord = async (cowId: string, date: string, session: 'morning' | 'evening') => {
     if (!window.confirm(`Delete this ${session} record?`)) return;
 
-    setCowRecords(current => {
-      const updated = current.filter(
-        r => !(r.cowId === cowId && r.date === date && r.session === session)
-      );
-      localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(updated));
-      return updated;
-    });
-
     const client = getSupabaseClient();
-    if (client) {
-      await client.from('cow_milk_records').delete().match({ cow_id: cowId, date, session });
+    if (!client) {
+      setFormMessage('Supabase connection is required to delete cow milk records.');
+      return;
     }
+    const { error } = await client.from('cow_milk_records').delete().match({ cow_id: cowId, date, session });
+    if (error) {
+      setFormMessage(error.message);
+      return;
+    }
+
+    setCowRecords(current => current.filter(
+      r => !(r.cowId === cowId && r.date === date && r.session === session)
+    ));
     setFormMessage('Record deleted.');
   };
 
@@ -1192,6 +1208,142 @@ export const CowGroupRecords: React.FC = () => {
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* One selected cow's collection graph: lifetime by default, with any recorded month available. */}
+          <div className="panel mx-auto w-full max-w-5xl p-4 sm:p-5">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-ink-900">Cow {selectedCow} Milk Collection Trend</h3>
+                <p className="mt-1 text-xs text-ink-500">
+                  {chartMonth === 'all' ? 'Every saved milking date from the first record to the latest.' : `Daily litres for ${format(parseISO(`${chartMonth}-01`), 'MMMM yyyy')}.`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink-600">
+                  Cow
+                  <select
+                    value={selectedCow}
+                    onChange={event => {
+                      setSelectedCow(event.target.value);
+                      setChartMonth('all');
+                    }}
+                    className="rounded-lg border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-forest-600 focus:outline-none"
+                    aria-label="Choose cow for collection graph"
+                  >
+                    {cows.map(cow => <option key={cow.id} value={cow.name}>{cow.name}</option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink-600">
+                  Graph period
+                  <select
+                    value={chartMonth}
+                    onChange={event => setChartMonth(event.target.value)}
+                    className="rounded-lg border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-forest-600 focus:outline-none"
+                    aria-label="Choose cow collection graph month"
+                  >
+                    <option value="all">All time</option>
+                    {chartMonths.map(value => (
+                      <option key={value} value={value}>{format(parseISO(`${value}-01`), 'MMMM yyyy')}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink-600">
+                  Graph type
+                  <select
+                    value={chartType}
+                    onChange={event => setChartType(event.target.value as 'line' | 'bar')}
+                    className="rounded-lg border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-forest-600 focus:outline-none"
+                    aria-label="Choose cow collection graph type"
+                  >
+                    <option value="line">Line graph</option>
+                    <option value="bar">Bar graph</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-forest-100 bg-forest-50 px-4 py-3">
+                <p className="text-xs font-semibold text-forest-700">Highest daily collection</p>
+                <p className="mt-1 text-lg font-bold text-forest-900">
+                  {cowMilkExtremes.highest ? `${cowMilkExtremes.highest.milk.toFixed(1)} L` : '—'}
+                </p>
+                <p className="text-xs text-forest-700">
+                  {cowMilkExtremes.highest ? format(parseISO(cowMilkExtremes.highest.date), 'dd MMM yyyy') : 'No records'}
+                </p>
+              </div>
+              <div className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3">
+                <p className="text-xs font-semibold text-amber-700">Lowest daily collection</p>
+                <p className="mt-1 text-lg font-bold text-amber-900">
+                  {cowMilkExtremes.lowest ? `${cowMilkExtremes.lowest.milk.toFixed(1)} L` : '—'}
+                </p>
+                <p className="text-xs text-amber-700">
+                  {cowMilkExtremes.lowest ? format(parseISO(cowMilkExtremes.lowest.date), 'dd MMM yyyy') : 'No records'}
+                </p>
+              </div>
+              <div className="rounded-lg border border-sky-100 bg-sky-50 px-4 py-3">
+                <p className="text-xs font-semibold text-sky-700">Average daily collection</p>
+                <p className="mt-1 text-lg font-bold text-sky-900">
+                  {cowMilkExtremes.average !== null ? `${cowMilkExtremes.average.toFixed(1)} L` : '—'}
+                </p>
+                <p className="text-xs text-sky-700">Across {cowMilkChart.length} milking day{cowMilkChart.length === 1 ? '' : 's'}</p>
+              </div>
+            </div>
+
+            {cowMilkChart.length === 0 ? (
+              <div className="flex h-64 items-center justify-center rounded-lg border border-dashed border-ink-200 text-center text-sm text-ink-400">
+                No cow collection records for this graph period.
+              </div>
+            ) : (
+              <div className="mx-auto h-[260px] w-full max-w-2xl">
+                <ResponsiveContainer width="100%" height="100%">
+                  {chartType === 'bar' ? (
+                    <BarChart data={cowMilkChart} margin={{ top: 10, right: 18, left: 0, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 10, fill: '#64748b' }}
+                      tickFormatter={value => format(parseISO(String(value)), 'dd MMM yy')}
+                      interval="preserveStartEnd"
+                      minTickGap={28}
+                    />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} width={48} />
+                    <Tooltip
+                      labelFormatter={value => format(parseISO(String(value)), 'dd MMM yyyy')}
+                      formatter={(value, name) => [`${Number(value).toFixed(1)} L`, String(name)]}
+                    />
+                      <Bar dataKey="milk" name={`Cow ${selectedCow}`} fill="#15803d" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  ) : (
+                    <LineChart data={cowMilkChart} margin={{ top: 10, right: 18, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fontSize: 10, fill: '#64748b' }}
+                        tickFormatter={value => format(parseISO(String(value)), 'dd MMM yy')}
+                        interval="preserveStartEnd"
+                        minTickGap={28}
+                      />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748b' }} width={48} />
+                      <Tooltip
+                        labelFormatter={value => format(parseISO(String(value)), 'dd MMM yyyy')}
+                        formatter={(value, name) => [`${Number(value).toFixed(1)} L`, String(name)]}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="milk"
+                        name={`Cow ${selectedCow}`}
+                        stroke="#15803d"
+                        strokeWidth={2.5}
+                        dot={false}
+                        activeDot={{ r: 4 }}
+                      />
+                    </LineChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
 
           {/* Date-wise Detailed History Table (Month-wise) */}

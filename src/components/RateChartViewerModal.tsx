@@ -36,15 +36,14 @@ export const RateChartViewerModal: React.FC<RateChartViewerModalProps> = ({ onCl
 
   const clrRows = [25, 26, 27, 28, 29, 30];
 
-  // Cow Fats: 3.2 to 5.5
+  // Both charts include the shared 5.6–8.0 rates; each type is selected manually.
   const cowFats: string[] = [];
-  for (let f = 3.2; f <= 5.55; f += 0.1) {
+  for (let f = 3.2; f <= 8.05; f += 0.1) {
     cowFats.push(f.toFixed(1));
   }
 
-  // Buffalo Fats: 8.0 to 10.0
   const buffaloFats: string[] = [];
-  for (let f = 8.0; f <= 10.05; f += 0.1) {
+  for (let f = 5.5; f <= 10.05; f += 0.1) {
     buffaloFats.push(f.toFixed(1));
   }
 
@@ -167,7 +166,7 @@ export const RateChartViewerModal: React.FC<RateChartViewerModalProps> = ({ onCl
                   : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
               }`}
             >
-              <span>Cow rate chart (fat 3.2 – 5.5)</span>
+              <span>Cow rate chart</span>
             </button>
 
             <button
@@ -178,7 +177,7 @@ export const RateChartViewerModal: React.FC<RateChartViewerModalProps> = ({ onCl
                   : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
               }`}
             >
-              <span>Buffalo rate chart (fat 8.0 – 10.0)</span>
+              <span>Buffalo rate chart</span>
             </button>
           </div>
 

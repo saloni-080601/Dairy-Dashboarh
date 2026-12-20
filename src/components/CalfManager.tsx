@@ -33,6 +33,9 @@ import {
   CowBreedingRecord,
   CowBreedingInput,
   CowBreedingStatus,
+  CowHealthRecord,
+  CowHealthRecordInput,
+  CowHealthRecordType,
   CowOffspringSummary,
 } from '../types/dairy';
 import {
@@ -41,6 +44,9 @@ import {
   deleteCalf,
   fetchBreedingRecords,
   saveBreedingRecord,
+  fetchCowHealthRecords,
+  saveCowHealthRecord,
+  deleteCowHealthRecord,
   fetchHerdCows,
   addHerdCow,
 } from '../lib/supabase';
@@ -56,7 +62,7 @@ import {
 } from '../lib/calfData';
 import { COW_GROUPS, CowGroup } from '../lib/cowGroupData';
 
-type ActiveTab = 'calves' | 'mothers' | 'breeding' | 'feeding';
+type ActiveTab = 'calves' | 'mothers' | 'breeding' | 'health' | 'feeding';
 
 const ordinalLabel = (n: number): string => {
   const suffixes = ['th', 'st', 'nd', 'rd'];
@@ -66,6 +72,13 @@ const ordinalLabel = (n: number): string => {
 
 // All dates in this section are shown as dd/MMM/yyyy (e.g. 24/Oct/2026).
 const DATE_DISPLAY_FORMAT = 'dd/MMM/yyyy';
+const HEALTH_RECORD_TYPE_LABELS: Record<CowHealthRecordType, string> = {
+  illness: 'Illness',
+  vaccination: 'Vaccination',
+  treatment: 'Treatment / Medicine',
+  checkup: 'Health checkup',
+  other: 'Other',
+};
 
 const formatDisplayDate = (date?: string | null): string => {
   if (!date) return '—';
@@ -88,11 +101,19 @@ const dewormingAgeLabel = (date: string, dob?: string): string => {
   }
 };
 
+// Old Cow Sheet demo profiles used IDs such as "sheet-G1" for the same G1 cow.
+const normalizeCowId = (cowId: string): string => {
+  const normalized = cowId.trim().toUpperCase();
+  const matchingGroup = COW_GROUPS.find(group => normalized === `SHEET-${group}`);
+  return matchingGroup || normalized;
+};
+
 // Orders cows by their group sequence (G1, G2, G3, G4, G6, G7, G8, then others).
 const groupSortIndex = (cowId: string): number => {
-  const known = COW_GROUPS.indexOf(cowId as CowGroup);
+  const normalizedId = normalizeCowId(cowId);
+  const known = COW_GROUPS.indexOf(normalizedId as CowGroup);
   if (known !== -1) return known;
-  const numeric = parseInt(cowId.replace(/\D/g, ''), 10);
+  const numeric = parseInt(normalizedId.replace(/\D/g, ''), 10);
   return Number.isNaN(numeric) ? Number.MAX_SAFE_INTEGER : COW_GROUPS.length + numeric;
 };
 
@@ -107,6 +128,7 @@ export const CalfManager: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('calves');
   const [calves, setCalves] = useState<CalfRecord[]>([]);
   const [breedingRecords, setBreedingRecords] = useState<CowBreedingRecord[]>([]);
+  const [healthRecords, setHealthRecords] = useState<CowHealthRecord[]>([]);
   const [herdCows, setHerdCows] = useState<string[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [calvesError, setCalvesError] = useState<string | null>(null);
@@ -114,12 +136,13 @@ export const CalfManager: React.FC = () => {
   const cowList = useMemo(() => {
     const ids = new Set<string>([
       ...COW_GROUPS,
-      ...herdCows,
-      ...calves.map(calf => calf.mother_id),
-      ...breedingRecords.map(record => record.cow_id),
+      ...herdCows.map(normalizeCowId),
+      ...calves.map(calf => normalizeCowId(calf.mother_id)),
+      ...breedingRecords.map(record => normalizeCowId(record.cow_id)),
+      ...healthRecords.map(record => normalizeCowId(record.cow_id)),
     ].filter(Boolean));
     return Array.from(ids).sort((a, b) => groupSortIndex(a) - groupSortIndex(b) || a.localeCompare(b));
-  }, [calves, breedingRecords, herdCows]);
+  }, [calves, breedingRecords, healthRecords, herdCows]);
 
   // Filters for Calves Directory
   const [searchQuery, setSearchQuery] = useState('');
@@ -132,6 +155,18 @@ export const CalfManager: React.FC = () => {
   const [editingCalf, setEditingCalf] = useState<CalfRecord | null>(null);
   const [isBreedingModalOpen, setIsBreedingModalOpen] = useState(false);
   const [editingBreeding, setEditingBreeding] = useState<CowBreedingRecord | null>(null);
+  const [isHealthModalOpen, setIsHealthModalOpen] = useState(false);
+  const [editingHealthRecord, setEditingHealthRecord] = useState<CowHealthRecord | null>(null);
+  const [healthCowId, setHealthCowId] = useState('');
+  const [healthEventDate, setHealthEventDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [healthRecordType, setHealthRecordType] = useState<CowHealthRecordType>('illness');
+  const [healthCondition, setHealthCondition] = useState('');
+  const [healthVaccine, setHealthVaccine] = useState('');
+  const [healthMedicine, setHealthMedicine] = useState('');
+  const [healthDosage, setHealthDosage] = useState('');
+  const [healthProvider, setHealthProvider] = useState('');
+  const [healthNotes, setHealthNotes] = useState('');
+  const [healthFormError, setHealthFormError] = useState<string | null>(null);
   const [isAddCowModalOpen, setIsAddCowModalOpen] = useState(false);
   const [newCowId, setNewCowId] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -180,15 +215,17 @@ export const CalfManager: React.FC = () => {
   const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
-      const [calvesRes, breedRes, cowsRes] = await Promise.all([
+      const [calvesRes, breedRes, healthRes, cowsRes] = await Promise.all([
         fetchCalves(),
         fetchBreedingRecords(),
+        fetchCowHealthRecords(),
         fetchHerdCows(),
       ]);
 
       setCalves(calvesRes.data);
-      setCalvesError([calvesRes.error, breedRes.error, cowsRes.error].filter(Boolean).join(' ') || null);
+      setCalvesError([calvesRes.error, breedRes.error, healthRes.error, cowsRes.error].filter(Boolean).join(' ') || null);
       setBreedingRecords(breedRes.data);
+      setHealthRecords(healthRes.data);
       setHerdCows(cowsRes.data);
 
     } finally {
@@ -227,11 +264,11 @@ export const CalfManager: React.FC = () => {
   // Mother Cows & Offspring Summaries
   const motherSummaries: CowOffspringSummary[] = useMemo(() => {
     return cowList.map(cowId => {
-      const motherCalves = calves.filter(c => c.mother_id === cowId);
+      const motherCalves = calves.filter(c => normalizeCowId(c.mother_id) === cowId);
       const femaleCount = motherCalves.filter(c => c.gender === 'female').length;
       const maleCount = motherCalves.filter(c => c.gender === 'male').length;
       const activeCount = motherCalves.filter(c => c.stage !== 'sold' && c.stage !== 'deceased').length;
-      const breedRecord = breedingRecords.find(b => b.cow_id === cowId);
+      const breedRecord = breedingRecords.find(b => normalizeCowId(b.cow_id) === cowId);
 
       // Latest calf DOB
       const sorted = [...motherCalves].sort((a, b) => b.dob.localeCompare(a.dob));
@@ -254,7 +291,7 @@ export const CalfManager: React.FC = () => {
   // Filtered calves list
   const filteredCalves = useMemo(() => {
     const list = calves.filter(calf => {
-      if (filterMother !== 'all' && calf.mother_id !== filterMother) return false;
+      if (filterMother !== 'all' && normalizeCowId(calf.mother_id) !== filterMother) return false;
       if (filterStage !== 'all' && calf.stage !== filterStage) return false;
       if (filterGender !== 'all' && calf.gender !== filterGender) return false;
       if (searchQuery.trim()) {
@@ -296,7 +333,7 @@ export const CalfManager: React.FC = () => {
   const breedingRows = useMemo(
     () => cowList.map(cowId => ({
       cowId,
-      record: breedingRecords.find(b => b.cow_id === cowId),
+      record: breedingRecords.find(b => normalizeCowId(b.cow_id) === cowId),
     })),
     [cowList, breedingRecords]
   );
@@ -348,7 +385,7 @@ export const CalfManager: React.FC = () => {
     setEditingCalf(calf);
     setFormTag(calf.tag_number);
     setFormName(calf.name);
-    setFormMotherId(calf.mother_id);
+    setFormMotherId(normalizeCowId(calf.mother_id));
     setIsNewMother(false);
     setFormGender(calf.gender);
     setFormBreed(calf.breed);
@@ -471,7 +508,7 @@ export const CalfManager: React.FC = () => {
   // Handle open breeding modal
   const handleOpenBreedingModal = (cowId?: string) => {
     const targetCow = cowId || '';
-    const existing = breedingRecords.find(b => b.cow_id === targetCow);
+    const existing = breedingRecords.find(b => normalizeCowId(b.cow_id) === normalizeCowId(targetCow));
 
     setEditingBreeding(existing || null);
     setBFormCowId(targetCow);
@@ -517,6 +554,63 @@ export const CalfManager: React.FC = () => {
     }
   };
 
+  const handleOpenHealthModal = (record?: CowHealthRecord, cowId?: string) => {
+    setEditingHealthRecord(record || null);
+    setHealthCowId(record?.cow_id || cowId || cowList[0] || '');
+    setHealthEventDate(record?.event_date || format(new Date(), 'yyyy-MM-dd'));
+    setHealthRecordType(record?.record_type || 'illness');
+    setHealthCondition(record?.condition || '');
+    setHealthVaccine(record?.vaccine_name || '');
+    setHealthMedicine(record?.medicine || '');
+    setHealthDosage(record?.dosage || '');
+    setHealthProvider(record?.provider || '');
+    setHealthNotes(record?.notes || '');
+    setHealthFormError(null);
+    setIsHealthModalOpen(true);
+  };
+
+  const handleSaveHealthRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!healthCowId) {
+      setHealthFormError('Please select a cow.');
+      return;
+    }
+
+    setIsSaving(true);
+    setHealthFormError(null);
+    const input: CowHealthRecordInput = {
+      id: editingHealthRecord?.id,
+      cow_id: healthCowId,
+      event_date: healthEventDate,
+      record_type: healthRecordType,
+      condition: healthCondition.trim() || undefined,
+      vaccine_name: healthVaccine.trim() || undefined,
+      medicine: healthMedicine.trim() || undefined,
+      dosage: healthDosage.trim() || undefined,
+      provider: healthProvider.trim() || undefined,
+      notes: healthNotes.trim() || undefined,
+    };
+    const result = await saveCowHealthRecord(input);
+    setIsSaving(false);
+
+    if (!result.success) {
+      setHealthFormError(result.error || 'Could not save the health record.');
+      return;
+    }
+    setIsHealthModalOpen(false);
+    loadAllData();
+  };
+
+  const handleDeleteHealthRecord = async (record: CowHealthRecord) => {
+    if (!window.confirm(`Delete this health record for Cow ${record.cow_id}?`)) return;
+    const result = await deleteCowHealthRecord(record.id);
+    if (!result.success) {
+      setCalvesError(result.error || 'Could not delete health record.');
+      return;
+    }
+    loadAllData();
+  };
+
   return (
     <div className="space-y-6">
       {/* Herd Overview */}
@@ -526,7 +620,7 @@ export const CalfManager: React.FC = () => {
       </div>
       {calvesError && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          Supabase mother/calf data: {calvesError}
+          Supabase herd data: {calvesError}
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -617,6 +711,17 @@ export const CalfManager: React.FC = () => {
           >
             <CalendarDays className="h-4 w-4 text-purple-600" />
             Breeding & Pregnancy Tracker
+          </button>
+
+          <button
+            onClick={() => setActiveTab('health')}
+            className={`flex items-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+              activeTab === 'health' ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4 text-rose-600" />
+            Cow Health & Treatment
+            <span className="rounded-full bg-ink-200 px-1.5 py-0.5 text-[10px] text-ink-700">{healthRecords.length}</span>
           </button>
 
           <button
@@ -1123,7 +1228,7 @@ export const CalfManager: React.FC = () => {
               }
 
               const analysis = analyzeReproductionCycle(record);
-              const cowCalves = calves.filter(c => c.mother_id === record.cow_id);
+              const cowCalves = calves.filter(c => normalizeCowId(c.mother_id) === normalizeCowId(record.cow_id));
 
               return (
                 <div
@@ -1254,7 +1359,68 @@ export const CalfManager: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 4: CALF FEEDING & CARE GUIDE */}
+      {/* TAB 4: COW HEALTH & TREATMENT RECORDS */}
+      {activeTab === 'health' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-ink-900">Cow Health & Treatment History</h3>
+              <p className="mt-1 text-xs text-ink-500">Record illnesses, vaccines, medicines, dosage, and veterinary visits for each cow.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleOpenHealthModal()}
+              disabled={cowList.length === 0}
+              className="inline-flex items-center gap-2 rounded-lg bg-forest-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-forest-900 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" /> Add Health Record
+            </button>
+          </div>
+
+          {healthRecords.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-ink-300 bg-white p-8 text-center">
+              <ShieldCheck className="mx-auto h-8 w-8 text-ink-300" />
+              <p className="mt-2 text-sm font-semibold text-ink-700">No cow health records yet</p>
+              <p className="mt-1 text-xs text-ink-500">Add an illness, vaccine, treatment, or checkup to start the health history.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {healthRecords.map(record => (
+                <article key={record.id} className="rounded-xl border border-ink-200 bg-white p-4 shadow-panel">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-bold text-ink-900">Cow {normalizeCowId(record.cow_id)}</h4>
+                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                          {HEALTH_RECORD_TYPE_LABELS[record.record_type]}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-ink-500">{formatDisplayDate(record.event_date)}</p>
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => handleOpenHealthModal(record)} className="rounded p-1.5 text-ink-400 hover:bg-ink-100 hover:text-ink-800" aria-label="Edit health record">
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button type="button" onClick={() => handleDeleteHealthRecord(record)} className="rounded p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-700" aria-label="Delete health record">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-3 space-y-1.5 text-xs text-ink-700">
+                    {record.condition && <p><strong>Illness / condition:</strong> {record.condition}</p>}
+                    {record.vaccine_name && <p><strong>Vaccine:</strong> {record.vaccine_name}</p>}
+                    {record.medicine && <p><strong>Medicine / treatment:</strong> {record.medicine}{record.dosage ? ` · ${record.dosage}` : ''}</p>}
+                    {record.provider && <p><strong>Provided by:</strong> {record.provider}</p>}
+                    {record.notes && <p className="pt-1 text-ink-500">{record.notes}</p>}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: CALF FEEDING & CARE GUIDE */}
       {activeTab === 'feeding' && (
         <div className="space-y-6">
           {/* Interactive Age-based feeding simulator */}
@@ -1786,6 +1952,89 @@ export const CalfManager: React.FC = () => {
         </div>
       )}
 
+      {/* COW HEALTH RECORD MODAL */}
+      {isHealthModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-ink-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-ink-900">{editingHealthRecord ? 'Edit Health Record' : 'Add Cow Health Record'}</h3>
+                <p className="text-xs text-ink-500">Record illness, vaccination, medicine, or a health checkup.</p>
+              </div>
+              <button type="button" onClick={() => setIsHealthModalOpen(false)} className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-100 hover:text-ink-700" aria-label="Close health form">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveHealthRecord} className="mt-4 space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-semibold text-ink-700">Cow *</label>
+                  <select required value={healthCowId} onChange={event => setHealthCowId(event.target.value)} className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm">
+                    <option value="" disabled>Select a cow</option>
+                    {Array.from(new Set([...cowList, ...(healthCowId ? [healthCowId] : [])])).map(cowId => (
+                      <option key={cowId} value={cowId}>Cow {cowId}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-ink-700">Date *</label>
+                  <input required type="date" value={healthEventDate} onChange={event => setHealthEventDate(event.target.value)} className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-ink-700">Record type *</label>
+                <select value={healthRecordType} onChange={event => setHealthRecordType(event.target.value as CowHealthRecordType)} className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm">
+                  {Object.entries(HEALTH_RECORD_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-ink-700">Illness / condition</label>
+                <input value={healthCondition} onChange={event => setHealthCondition(event.target.value)} placeholder="e.g. fever, mastitis, foot-and-mouth" className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-semibold text-ink-700">Vaccination name</label>
+                  <input value={healthVaccine} onChange={event => setHealthVaccine(event.target.value)} placeholder="Vaccine name" className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-ink-700">Medicine / treatment</label>
+                  <input value={healthMedicine} onChange={event => setHealthMedicine(event.target.value)} placeholder="Medicine or treatment given" className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-semibold text-ink-700">Dosage / duration</label>
+                  <input value={healthDosage} onChange={event => setHealthDosage(event.target.value)} placeholder="e.g. 5 ml, twice daily for 3 days" className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-ink-700">Vet / provider</label>
+                  <input value={healthProvider} onChange={event => setHealthProvider(event.target.value)} placeholder="Veterinarian or provider name" className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-ink-700">Notes</label>
+                <textarea rows={2} value={healthNotes} onChange={event => setHealthNotes(event.target.value)} placeholder="Symptoms, follow-up date, or other details" className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
+              </div>
+
+              {healthFormError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{healthFormError}</p>}
+
+              <div className="flex justify-end gap-2 border-t border-ink-100 pt-4">
+                <button type="button" onClick={() => setIsHealthModalOpen(false)} className="rounded-lg border border-ink-200 px-4 py-2 text-xs font-semibold text-ink-700 hover:bg-ink-50">Cancel</button>
+                <button type="submit" disabled={isSaving} className="rounded-lg bg-forest-800 px-5 py-2 text-xs font-semibold text-white hover:bg-forest-900 disabled:opacity-50">
+                  {isSaving ? 'Saving...' : 'Save Health Record'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL 2: BREEDING & PREGNANCY UPDATE MODAL */}
       {isBreedingModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1809,14 +2058,13 @@ export const CalfManager: React.FC = () => {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="text-xs font-semibold text-ink-700">Cow *</label>
-                  <input
-                    type="text"
+                  <select
                     required
                     value={bFormCowId}
                     onChange={e => {
                       const cid = e.target.value;
                       setBFormCowId(cid);
-                      const rec = breedingRecords.find(b => b.cow_id === cid);
+                      const rec = breedingRecords.find(b => normalizeCowId(b.cow_id) === normalizeCowId(cid));
                       if (rec) {
                         setBFormLastCalvingDate(rec.last_calving_date);
                         setBFormStatus(rec.status);
@@ -1827,11 +2075,25 @@ export const CalfManager: React.FC = () => {
                         setBFormPdDate(rec.pd_date || '');
                         setBFormIsPregnant(rec.is_pregnant ?? (rec.status === 'confirmed_pregnant'));
                         setBFormNotes(rec.notes || '');
+                      } else {
+                        setBFormLastCalvingDate(format(new Date(), 'yyyy-MM-dd'));
+                        setBFormStatus('resting');
+                        setBFormLastHeatDate('');
+                        setBFormAiDate('');
+                        setBFormAiSireCode('');
+                        setBFormAiTechnician('');
+                        setBFormPdDate('');
+                        setBFormIsPregnant(false);
+                        setBFormNotes('');
                       }
                     }}
-                    placeholder="Enter cow name or tag"
                     className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm focus:border-forest-600 focus:outline-none"
-                  />
+                  >
+                    <option value="" disabled>Select a cow</option>
+                    {Array.from(new Set([...cowList, ...(bFormCowId ? [bFormCowId] : [])])).map(cowId => (
+                      <option key={cowId} value={cowId}>Cow {cowId}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
