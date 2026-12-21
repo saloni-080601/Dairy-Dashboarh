@@ -39,9 +39,9 @@ export const CALF_STAGES: Record<CalfStage, StageMeta> = {
     key: 'weaned',
     label: 'Weaned (3-12 Months)',
     hindiLabel: 'Weaned',
-    color: '#15803d',
-    bgColor: '#f0fdf4',
-    borderColor: '#bbf7d0',
+    color: '#ea580c',
+    bgColor: '#fff7ed',
+    borderColor: '#fed7aa',
   },
   heifer: {
     key: 'heifer',
@@ -112,7 +112,7 @@ export const CALF_BREEDS = [
 ];
 
 export const CALF_HEALTH_STATUSES: Record<CalfHealthStatus, { label: string; color: string; bgColor: string }> = {
-  healthy: { label: 'Healthy & Active', color: '#16a34a', bgColor: '#dcfce7' },
+  healthy: { label: 'Healthy & Active', color: '#f97316', bgColor: '#ffedd5' },
   vaccinated: { label: 'Vaccinated', color: '#0284c7', bgColor: '#e0f2fe' },
   treatment: { label: 'Under Treatment', color: '#d97706', bgColor: '#fef3c7' },
   sick: { label: 'Sick / Vet Attention', color: '#dc2626', bgColor: '#fee2e2' },
@@ -133,9 +133,9 @@ export const BREEDING_STATUS_META: Record<
   heat_ready: {
     label: 'Ready for AI Breeding (50-90d)',
     hindiLabel: 'Ideal time for AI',
-    color: '#15803d',
-    bgColor: '#f0fdf4',
-    borderColor: '#bbf7d0',
+    color: '#ea580c',
+    bgColor: '#fff7ed',
+    borderColor: '#fed7aa',
     description: 'The cow may be ready for heat. Arrange AI when heat signs appear.',
   },
   inseminated: {

@@ -310,7 +310,7 @@ export const ExpensesManager: React.FC = () => {
   // Pie chart data: Cow vs Dairy Operations
   const ratioPieData = useMemo(() => {
     return [
-      { name: 'Cow Care (Feeds & Meds)', value: metrics.cowTotal, color: '#15803d' },
+      { name: 'Cow Care (Feeds & Meds)', value: metrics.cowTotal, color: '#ea580c' },
       { name: 'Dairy Operations', value: metrics.dairyTotal, color: '#0284c7' },
     ].filter(item => item.value > 0);
   }, [metrics.cowTotal, metrics.dairyTotal]);
@@ -449,7 +449,7 @@ export const ExpensesManager: React.FC = () => {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-ink-200/90 bg-white p-4 shadow-panel">
         <div>
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-800">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-pooja-100 text-pooja-800">
               <Receipt className="h-4 w-4" />
             </span>
             <h3 className="text-base font-bold text-ink-900 sm:text-lg">
@@ -467,7 +467,7 @@ export const ExpensesManager: React.FC = () => {
             <select
               value={selectedPeriod}
               onChange={e => setSelectedPeriod(e.target.value as FilterPeriod)}
-              className="appearance-none rounded-lg border border-ink-200 bg-ink-50/70 py-2 pl-3 pr-8 text-xs font-semibold text-ink-800 transition hover:border-ink-300 focus:border-forest-600 focus:outline-none focus:ring-1 focus:ring-forest-600 sm:text-sm cursor-pointer"
+              className="appearance-none rounded-lg border border-ink-200 bg-ink-50/70 py-2 pl-3 pr-8 text-xs font-semibold text-ink-800 transition hover:border-ink-300 focus:border-pooja-600 focus:outline-none focus:ring-1 focus:ring-pooja-600 sm:text-sm cursor-pointer"
             >
               <option value="this-month">This Month</option>
               <option value="last-month">Last Month</option>
@@ -491,7 +491,7 @@ export const ExpensesManager: React.FC = () => {
           {/* Add Expense Button */}
           <button
             onClick={() => handleOpenAddModal('cow')}
-            className="flex items-center gap-1.5 rounded-lg bg-forest-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-forest-900 active:scale-95 sm:text-sm"
+            className="flex items-center gap-1.5 rounded-lg bg-pooja-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-pooja-900 active:scale-95 sm:text-sm"
           >
             <Plus className="h-4 w-4" />
             <span>+ Add Expense</span>
@@ -509,14 +509,14 @@ export const ExpensesManager: React.FC = () => {
               type="date"
               value={customStartDate}
               onChange={e => setCustomStartDate(e.target.value)}
-              className="rounded-md border border-ink-200 bg-white px-2.5 py-1 text-xs text-ink-800 focus:border-forest-600 focus:outline-none"
+              className="rounded-md border border-ink-200 bg-white px-2.5 py-1 text-xs text-ink-800 focus:border-pooja-600 focus:outline-none"
             />
             <span className="text-ink-400">to</span>
             <input
               type="date"
               value={customEndDate}
               onChange={e => setCustomEndDate(e.target.value)}
-              className="rounded-md border border-ink-200 bg-white px-2.5 py-1 text-xs text-ink-800 focus:border-forest-600 focus:outline-none"
+              className="rounded-md border border-ink-200 bg-white px-2.5 py-1 text-xs text-ink-800 focus:border-pooja-600 focus:outline-none"
             />
           </div>
         </div>
@@ -550,24 +550,24 @@ export const ExpensesManager: React.FC = () => {
         </div>
 
         {/* Cow Expenses */}
-        <div className="relative overflow-hidden rounded-xl border border-emerald-200/80 bg-white p-4 shadow-panel">
+        <div className="relative overflow-hidden rounded-xl border border-pooja-200/80 bg-white p-4 shadow-panel">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-pooja-800">
               Cow Care Expenses
             </span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-pooja-50 text-pooja-700">
               <Layers className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-1">
-            <span className="text-2xl font-black tracking-tight text-emerald-950 sm:text-3xl">
+            <span className="text-2xl font-black tracking-tight text-pooja-800 sm:text-3xl">
               ₹{metrics.cowTotal.toLocaleString('en-IN')}
             </span>
           </div>
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-emerald-700">
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-pooja-700">
             <span className="font-semibold">{metrics.cowPercentage.toFixed(0)}%</span> of total · Feed, Vet & AI
           </p>
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-emerald-600" />
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-pooja-600" />
         </div>
 
         {/* Dairy Operations */}
@@ -601,21 +601,21 @@ export const ExpensesManager: React.FC = () => {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {/* Net Profit & Revenue */}
         <div className={`relative overflow-hidden rounded-xl border bg-white p-4 shadow-panel ${
-          metrics.netProfit >= 0 ? 'border-forest-200/80' : 'border-rose-200/80'
+          metrics.netProfit >= 0 ? 'border-pooja-200/80' : 'border-rose-200/80'
         }`}>
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">
               Net Profit / Margin
             </span>
             <span className={`flex h-7 w-7 items-center justify-center rounded-lg ${
-              metrics.netProfit >= 0 ? 'bg-forest-50 text-forest-700' : 'bg-rose-50 text-rose-700'
+              metrics.netProfit >= 0 ? 'bg-pooja-50 text-pooja-700' : 'bg-rose-50 text-rose-700'
             }`}>
               <Coins className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-1">
             <span className={`text-2xl font-black tracking-tight sm:text-3xl ${
-              metrics.netProfit >= 0 ? 'text-forest-800' : 'text-rose-600'
+              metrics.netProfit >= 0 ? 'text-pooja-800' : 'text-rose-600'
             }`}>
               ₹{metrics.netProfit.toLocaleString('en-IN')}
             </span>
@@ -624,7 +624,7 @@ export const ExpensesManager: React.FC = () => {
             Collected milk sales: ₹{metrics.milkRevenue.toLocaleString('en-IN')} · {metrics.profitMargin.toFixed(0)}% margin
           </p>
           <div className={`absolute bottom-0 left-0 right-0 h-1 ${
-            metrics.netProfit >= 0 ? 'bg-forest-600' : 'bg-rose-500'
+            metrics.netProfit >= 0 ? 'bg-pooja-600' : 'bg-rose-500'
           }`} />
         </div>
 
@@ -704,13 +704,13 @@ export const ExpensesManager: React.FC = () => {
               onClick={() => setActiveCategoryTab('cow')}
               className={`flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
                 activeCategoryTab === 'cow'
-                  ? 'bg-emerald-700 text-white shadow-sm'
+                  ? 'bg-pooja-700 text-white shadow-sm'
                   : 'text-ink-600 hover:text-ink-900'
               }`}
             >
               <span>Cow Expenses</span>
               <span className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                activeCategoryTab === 'cow' ? 'bg-emerald-900 text-emerald-100' : 'bg-ink-200 text-ink-700'
+                activeCategoryTab === 'cow' ? 'bg-pooja-800 text-pooja-100' : 'bg-ink-200 text-ink-700'
               }`}>
                 {expenses.filter(e => e.category_type === 'cow').length}
               </span>
@@ -736,7 +736,7 @@ export const ExpensesManager: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               onClick={() => handleOpenAddModal('cow')}
-              className="flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+              className="flex items-center gap-1 rounded-lg border border-pooja-300 bg-pooja-50 px-3 py-1.5 text-xs font-bold text-pooja-800 transition hover:bg-pooja-100"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Cow Expense</span>
@@ -761,7 +761,7 @@ export const ExpensesManager: React.FC = () => {
               placeholder="Search expenses by title, notes, cow tag..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full rounded-md border border-ink-200 bg-ink-50/50 py-1.5 pl-8 pr-3 text-xs text-ink-900 placeholder:text-ink-400 focus:border-forest-600 focus:outline-none"
+              className="w-full rounded-md border border-ink-200 bg-ink-50/50 py-1.5 pl-8 pr-3 text-xs text-ink-900 placeholder:text-ink-400 focus:border-pooja-600 focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -778,7 +778,7 @@ export const ExpensesManager: React.FC = () => {
             <select
               value={selectedSubcategory}
               onChange={e => setSelectedSubcategory(e.target.value)}
-              className="appearance-none rounded-md border border-ink-200 bg-ink-50/50 py-1.5 pl-2.5 pr-7 text-xs font-semibold text-ink-700 focus:border-forest-600 focus:outline-none"
+              className="appearance-none rounded-md border border-ink-200 bg-ink-50/50 py-1.5 pl-2.5 pr-7 text-xs font-semibold text-ink-700 focus:border-pooja-600 focus:outline-none"
             >
               <option value="all">All Subcategories</option>
               {Object.values(EXPENSE_SUBCATEGORIES)
@@ -797,7 +797,7 @@ export const ExpensesManager: React.FC = () => {
             <select
               value={selectedPaymentMode}
               onChange={e => setSelectedPaymentMode(e.target.value)}
-              className="appearance-none rounded-md border border-ink-200 bg-ink-50/50 py-1.5 pl-2.5 pr-7 text-xs font-semibold text-ink-700 focus:border-forest-600 focus:outline-none"
+              className="appearance-none rounded-md border border-ink-200 bg-ink-50/50 py-1.5 pl-2.5 pr-7 text-xs font-semibold text-ink-700 focus:border-pooja-600 focus:outline-none"
             >
               <option value="all">All Payment Modes</option>
               {PAYMENT_MODES.map(pm => (
@@ -855,7 +855,7 @@ export const ExpensesManager: React.FC = () => {
                     <p className="mt-1 text-xs">Record an expense using the button above.</p>
                     <button
                       onClick={() => handleOpenAddModal('cow')}
-                      className="mt-3 inline-flex items-center gap-1 rounded-lg bg-forest-800 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-forest-900"
+                      className="mt-3 inline-flex items-center gap-1 rounded-lg bg-pooja-800 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-pooja-900"
                     >
                       <Plus className="h-3.5 w-3.5" />  Add First Expense
                     </button>
@@ -912,7 +912,7 @@ export const ExpensesManager: React.FC = () => {
                       {/* Target Cow */}
                       <td className="whitespace-nowrap px-3 py-3 text-xs text-ink-700">
                         {isCow && exp.target_cow ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 border border-emerald-200">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-pooja-50 px-2 py-0.5 font-semibold text-pooja-800 border border-pooja-200">
                             🐄 {exp.target_cow}
                           </span>
                         ) : (
@@ -998,7 +998,7 @@ export const ExpensesManager: React.FC = () => {
           <div className="relative w-full max-w-xl rounded-2xl border border-ink-200 bg-white p-5 shadow-2xl sm:p-6 my-8">
             <div className="flex items-center justify-between border-b border-ink-100 pb-3">
               <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-forest-100 text-forest-800">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-pooja-100 text-pooja-800">
                   <Receipt className="h-4 w-4" />
                 </span>
                 <h3 className="text-base font-bold text-ink-900 sm:text-lg">
@@ -1034,7 +1034,7 @@ export const ExpensesManager: React.FC = () => {
                       key={idx}
                       type="button"
                       onClick={() => handleApplyTemplate(tmpl)}
-                      className="rounded-md border border-ink-200 bg-ink-50/70 px-2 py-1 text-[11px] font-medium text-ink-700 transition hover:bg-forest-50 hover:border-forest-300 hover:text-forest-900"
+                      className="rounded-md border border-ink-200 bg-ink-50/70 px-2 py-1 text-[11px] font-medium text-ink-700 transition hover:bg-pooja-50 hover:border-pooja-300 hover:text-pooja-900"
                     >
                       {tmpl.title}
                     </button>
@@ -1058,7 +1058,7 @@ export const ExpensesManager: React.FC = () => {
                     }}
                     className={`flex items-center justify-center gap-2 rounded-lg border p-2.5 text-xs font-bold transition ${
                       formCategoryType === 'cow'
-                        ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-500/20'
+                        ? 'border-pooja-600 bg-pooja-50 text-pooja-800 ring-2 ring-pooja-500/20'
                         : 'border-ink-200 bg-white text-ink-600 hover:bg-ink-50'
                     }`}
                   >
@@ -1090,7 +1090,7 @@ export const ExpensesManager: React.FC = () => {
                   <select
                     value={formSubcategory}
                     onChange={e => setFormSubcategory(e.target.value as ExpenseSubcategory)}
-                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-forest-600 focus:outline-none"
+                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-pooja-600 focus:outline-none"
                   >
                     {Object.values(EXPENSE_SUBCATEGORIES)
                       .filter(s => s.category === formCategoryType)
@@ -1111,7 +1111,7 @@ export const ExpensesManager: React.FC = () => {
                     required
                     value={formDate}
                     onChange={e => setFormDate(e.target.value)}
-                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs text-ink-800 focus:border-forest-600 focus:outline-none"
+                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs text-ink-800 focus:border-pooja-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1128,7 +1128,7 @@ export const ExpensesManager: React.FC = () => {
                     placeholder="e.g. Mustard Cake 2 bags, Vet Doctor fee, Electricity bill..."
                     value={formTitle}
                     onChange={e => setFormTitle(e.target.value)}
-                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs text-ink-900 placeholder:text-ink-400 focus:border-forest-600 focus:outline-none"
+                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs text-ink-900 placeholder:text-ink-400 focus:border-pooja-600 focus:outline-none"
                   />
                 </div>
 
@@ -1148,7 +1148,7 @@ export const ExpensesManager: React.FC = () => {
                       placeholder="0.00"
                       value={formAmount}
                       onChange={e => setFormAmount(e.target.value)}
-                      className="w-full rounded-lg border border-ink-300 bg-white py-2 pl-7 pr-3 text-xs font-bold text-ink-900 focus:border-forest-600 focus:outline-none"
+                      className="w-full rounded-lg border border-ink-300 bg-white py-2 pl-7 pr-3 text-xs font-bold text-ink-900 focus:border-pooja-600 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1164,7 +1164,7 @@ export const ExpensesManager: React.FC = () => {
                     <select
                       value={formTargetCow}
                       onChange={e => setFormTargetCow(e.target.value)}
-                      className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-forest-600 focus:outline-none"
+                      className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-pooja-600 focus:outline-none"
                     >
                       {cowList.map(cow => (
                         <option key={cow} value={cow}>
@@ -1183,7 +1183,7 @@ export const ExpensesManager: React.FC = () => {
                       placeholder="e.g. EB-2026-90"
                       value={formReceiptNo}
                       onChange={e => setFormReceiptNo(e.target.value)}
-                      className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs text-ink-900 focus:border-forest-600 focus:outline-none"
+                      className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs text-ink-900 focus:border-pooja-600 focus:outline-none"
                     />
                   </div>
                 )}
@@ -1195,7 +1195,7 @@ export const ExpensesManager: React.FC = () => {
                   <select
                     value={formPaymentMode}
                     onChange={e => setFormPaymentMode(e.target.value as PaymentMode)}
-                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-forest-600 focus:outline-none"
+                    className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-pooja-600 focus:outline-none"
                   >
                     {PAYMENT_MODES.map(pm => (
                       <option key={pm.value} value={pm.value}>
@@ -1216,7 +1216,7 @@ export const ExpensesManager: React.FC = () => {
                   placeholder="Additional remarks or vendor/shop name..."
                   value={formNotes}
                   onChange={e => setFormNotes(e.target.value)}
-                  className="w-full rounded-lg border border-ink-300 bg-white p-2 text-xs text-ink-900 placeholder:text-ink-400 focus:border-forest-600 focus:outline-none"
+                  className="w-full rounded-lg border border-ink-300 bg-white p-2 text-xs text-ink-900 placeholder:text-ink-400 focus:border-pooja-600 focus:outline-none"
                 />
               </div>
 
@@ -1232,7 +1232,7 @@ export const ExpensesManager: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="flex items-center gap-1.5 rounded-lg bg-forest-800 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-forest-900 disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-lg bg-pooja-800 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-pooja-900 disabled:opacity-50"
                 >
                   {isSaving ? (
                     <>
@@ -1255,7 +1255,7 @@ export const ExpensesManager: React.FC = () => {
       <div className="rounded-xl border border-ink-200/80 bg-white p-4 shadow-panel">
         <div className="flex items-center justify-between border-b border-ink-100 pb-3">
           <div className="flex items-center gap-2">
-            <PieIcon className="h-4 w-4 text-forest-700" />
+            <PieIcon className="h-4 w-4 text-pooja-700" />
             <h4 className="text-sm font-bold text-ink-800">
               Expense Analytics & Breakdown
             </h4>

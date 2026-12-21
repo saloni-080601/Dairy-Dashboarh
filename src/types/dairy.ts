@@ -249,6 +249,32 @@ export interface CowBreedingInput {
   notes?: string;
 }
 
+export type CowBreedingAttemptResult = 'pending' | 'pregnant' | 'not_pregnant' | 'repeat_heat';
+
+export interface CowBreedingAttempt {
+  id: string;
+  cow_id: string;
+  heat_date?: string;
+  ai_date?: string;
+  sire_code?: string;
+  technician?: string;
+  result: CowBreedingAttemptResult;
+  notes?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CowBreedingAttemptInput {
+  id?: string;
+  cow_id: string;
+  heat_date?: string;
+  ai_date?: string;
+  sire_code?: string;
+  technician?: string;
+  result: CowBreedingAttemptResult;
+  notes?: string;
+}
+
 export type CowHealthRecordType = 'illness' | 'vaccination' | 'treatment' | 'checkup' | 'other';
 
 export interface CowHealthRecord {

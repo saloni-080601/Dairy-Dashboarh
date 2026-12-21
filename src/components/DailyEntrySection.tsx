@@ -228,7 +228,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
             {isSaving ? 'Saving…' : editingId ? 'Update entry' : 'Save entry'}
           </button>
           {showSavedFeedback && (
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-forest-700" role="status">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-pooja-700" role="status">
               <Check className="h-4 w-4" /> Saved
             </p>
           )}
@@ -290,7 +290,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
               </thead>
               <tbody>
                 {entries.map((entry, idx) => (
-                  <tr key={entry.id} className={editingId === entry.id ? 'bg-forest-50' : 'bg-white'}>
+                  <tr key={entry.id} className={editingId === entry.id ? 'bg-pooja-50' : 'bg-white'}>
                     <td>
                       <span className="font-semibold text-ink-900">{entry.batch_label || `Batch ${idx + 1}`}</span>
                       <span className="ml-2 text-xs text-ink-400">
@@ -306,7 +306,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
                       <button
                         type="button"
                         onClick={() => handleStartEdit(entry)}
-                        className="rounded-md p-1.5 text-ink-400 hover:bg-ink-50 hover:text-forest-800"
+                        className="rounded-md p-1.5 text-ink-400 hover:bg-ink-50 hover:text-pooja-800"
                         title="Edit"
                       >
                         <Edit2 className="h-3.5 w-3.5" />

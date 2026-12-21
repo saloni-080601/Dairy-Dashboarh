@@ -49,7 +49,7 @@ export const AnalyticsCharts: React.FC = () => {
     <div className="panel space-y-5 p-5">
       <div className="border-b border-ink-100 pb-3">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
-          <BarChart3 className="h-4 w-4 text-forest-700" />
+          <BarChart3 className="h-4 w-4 text-pooja-700" />
           Collection & revenue
         </h3>
         <p className="text-xs text-ink-400">Recent morning vs evening litres and daily amount.</p>

@@ -8,7 +8,7 @@ import { DailySummaryCard } from './components/DailySummaryCard';
 import { TenDayPeriodCard } from './components/TenDayPeriodCard';
 import { OverviewTenDayGroups } from './components/OverviewTenDayGroups';
 import { RecordsTable } from './components/RecordsTable';
-import { AnalyticsCharts } from './components/AnalyticsCharts';
+import { MetricChartSheet, type ChartMetric } from './components/MetricChartSheet';
 import { PrintableBillModal } from './components/PrintableBillModal';
 import { RateSettingsModal } from './components/RateSettingsModal';
 import { SupabaseConfigModal } from './components/SupabaseConfigModal';
@@ -36,6 +36,8 @@ import {
   Users,
   Receipt,
   Baby,
+  ShieldCheck,
+  MoreHorizontal,
 } from 'lucide-react';
 
 interface RecordsBillingPageProps {
@@ -85,23 +87,28 @@ const RecordsBillingPage: React.FC<RecordsBillingPageProps> = ({
 
 interface OverviewPageProps {
   onOpenBillForPeriod?: (period: TenDayPeriod) => void;
+  onOpenChart: (metric: ChartMetric) => void;
+  onNavigate: (section: string) => void;
+  isAdmin: boolean;
 }
 
 const SECTION_PATHS: Record<string, string> = {
+  overview: '/',
   'daily-entry': '/daily-collection',
-  overview: '/overview',
   'cow-groups': '/cow-groups',
   calves: '/calves',
+  'cow-health': '/cow-health',
   records: '/records',
   expenses: '/expenses',
 };
-const ENTRY_SECTIONS = new Set(['daily-entry', 'cow-groups']);
+const ENTRY_SECTIONS = new Set(['overview', 'daily-entry', 'cow-groups']);
 
 function getSectionFromPath(pathname: string): string {
-  return Object.entries(SECTION_PATHS).find(([, path]) => path === pathname)?.[0] ?? 'daily-entry';
+  if (pathname === '/overview') return 'overview';
+  return Object.entries(SECTION_PATHS).find(([, path]) => path === pathname)?.[0] ?? 'overview';
 }
 
-const OverviewPage: React.FC<OverviewPageProps> = ({ onOpenBillForPeriod }) => {
+const OverviewPage: React.FC<OverviewPageProps> = ({ onOpenBillForPeriod, onOpenChart, onNavigate, isAdmin }) => {
   const { dailyRecords, selectedDate, setSelectedDate } = useDairy();
   const lifetimeRevenue = useMemo(() => {
     const total = dailyRecords.reduce((sum, record) => sum + (record.totalAmount ?? 0), 0);
@@ -189,46 +196,66 @@ const OverviewPage: React.FC<OverviewPageProps> = ({ onOpenBillForPeriod }) => {
   const averagePerDay = recordDays ? lifetimeRevenue.total / recordDays : 0;
   const monthRate = monthSummary.litres ? monthSummary.amount / monthSummary.litres : 0;
 
+  const shortcuts = [
+    { id: 'daily-entry', label: 'Milk Entry', icon: Droplets },
+    { id: 'cow-groups', label: 'Cow Milk', icon: Users },
+    ...(isAdmin ? [{ id: 'records', label: 'Bills', icon: BarChart3 }] : []),
+  ];
+
   return (
-    <div className="space-y-8">
-      <section className="space-y-3" aria-labelledby="today-heading">
-        <div>
-          <h3 id="today-heading" className="text-sm font-semibold text-ink-900">Today</h3>
-          <p className="text-xs text-ink-500">One day, with morning and evening side by side. The list below is every batch saved for that day.</p>
-        </div>
-        <DailySummaryCard />
-      </section>
+    <div className="space-y-5">
+      <DailySummaryCard onOpenChart={onOpenChart} />
+
+      <nav className={`grid gap-2 ${shortcuts.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`} aria-label="Quick actions">
+        {shortcuts.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onNavigate(id)}
+            className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-white text-xs font-semibold text-ink-800 shadow-panel active:bg-pooja-50"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-pooja-50 text-pooja-700">
+              <Icon className="h-4 w-4" />
+            </span>
+            {label}
+          </button>
+        ))}
+      </nav>
 
       <section className="space-y-3" aria-labelledby="month-heading">
-        <div>
-          <h3 id="month-heading" className="text-sm font-semibold text-ink-900">This month · {monthLabel}</h3>
-          <p className="text-xs text-ink-500">Payment is split into three cycles: 1–10, 11–20, and 21 through the end of the month.</p>
-        </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <h3 id="month-heading" className="text-base font-semibold text-ink-900">{monthLabel}</h3>
+        <div className="grid grid-cols-2 gap-3">
           <StatCard
             title="Month milk"
             value={monthSummary.litres.toLocaleString('en-IN')}
             unit="L"
-            subtitle={`${monthSummary.days} collection days`}
+            subtitle={`${monthSummary.days} days recorded`}
             icon={<Droplets className="h-4 w-4" />}
+            tone="blue"
+            onClick={() => onOpenChart('milk')}
           />
           <StatCard
             title="Month money"
             value={`₹${monthSummary.amount.toLocaleString('en-IN')}`}
-            subtitle="All three cycles combined"
+            subtitle="All 3 billing cycles"
             icon={<Coins className="h-4 w-4" />}
+            tone="orange"
+            onClick={() => onOpenChart('money')}
           />
           <StatCard
             title="Average price"
             value={monthRate ? `₹${monthRate.toFixed(2)}` : '₹0.00'}
-            subtitle="Per litre this month"
+            subtitle="Rupees per litre"
             icon={<Gauge className="h-4 w-4" />}
+            tone="green"
+            onClick={() => onOpenChart('rate')}
           />
           <StatCard
-            title="Cycle for this date"
+            title="This cycle"
             value={todayCycle === 1 ? '1–10' : todayCycle === 2 ? '11–20' : `21–${daysInMonth}`}
             subtitle={`${monthShort} · cycle ${todayCycle} of 3`}
             icon={<CalendarDays className="h-4 w-4" />}
+            tone="amber"
           />
         </div>
         <OverviewTenDayGroups
@@ -245,42 +272,36 @@ const OverviewPage: React.FC<OverviewPageProps> = ({ onOpenBillForPeriod }) => {
       </section>
 
       <section className="space-y-3" aria-labelledby="all-records-heading">
-        <div>
-          <h3 id="all-records-heading" className="text-sm font-semibold text-ink-900">All records</h3>
-          <p className="text-xs text-ink-500">
-            {lifetimeRevenue.firstRecordDate
-              ? `Everything saved since ${format(parseISO(lifetimeRevenue.firstRecordDate), 'd MMM yyyy')}.`
-              : 'Totals appear here after the first collection is saved.'}
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <h3 id="all-records-heading" className="text-base font-semibold text-ink-900">
+          {lifetimeRevenue.firstRecordDate
+            ? `Since ${format(parseISO(lifetimeRevenue.firstRecordDate), 'd MMM yyyy')}`
+            : 'All records'}
+        </h3>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <StatCard
             title="Total earned"
-            value={`₹${lifetimeRevenue.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-            subtitle="Milk income only"
+            value={`₹${lifetimeRevenue.total.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+            subtitle="Every saved day"
             icon={<Wallet className="h-4 w-4" />}
+            tone="orange"
+            onClick={() => onOpenChart('money')}
           />
           <StatCard
             title="Days recorded"
             value={recordDays}
-            subtitle="Days with at least one entry"
+            subtitle="Days with milk"
             icon={<CalendarDays className="h-4 w-4" />}
+            tone="amber"
           />
           <StatCard
-            title="Average per day"
+            title="Average / day"
             value={`₹${averagePerDay.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
-            subtitle="Total earned ÷ days recorded"
+            subtitle="Money across all days"
             icon={<Coins className="h-4 w-4" />}
+            tone="green"
+            onClick={() => onOpenChart('money')}
           />
         </div>
-      </section>
-
-      <section className="space-y-3" aria-labelledby="trend-heading">
-        <div>
-          <h3 id="trend-heading" className="text-sm font-semibold text-ink-900">Recent trend</h3>
-          <p className="text-xs text-ink-500">The last 12 recorded days, morning and evening kept apart.</p>
-        </div>
-        <AnalyticsCharts />
       </section>
     </div>
   );
@@ -298,8 +319,11 @@ const DashboardContent: React.FC = () => {
   const [authReady, setAuthReady] = useState(false);
   const [authVersion, setAuthVersion] = useState(0);
   const [billPeriod, setBillPeriod] = useState<TenDayPeriod | null>(null);
+  const [chartMetric, setChartMetric] = useState<ChartMetric | null>(null);
+  const [showMore, setShowMore] = useState(false);
   const [activeSection, setActiveSection] = useState(() => getSectionFromPath(window.location.pathname));
-  const isAdmin = authRole === 'admin';
+  const previewDashboard = import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1';
+  const isAdmin = authRole === 'admin' || previewDashboard;
 
   useEffect(() => {
     const syncSectionFromPath = () => setActiveSection(getSectionFromPath(window.location.pathname));
@@ -370,10 +394,10 @@ const DashboardContent: React.FC = () => {
   };
 
   if (!authReady) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading…</div>;
+    return <div className="flex min-h-screen items-center justify-center text-sm text-ink-500">Loading…</div>;
   }
 
-  if (!authEmail) {
+  if (!authEmail && !previewDashboard) {
     return (
       <>
         <LoginPage onLogin={() => setAuthVersion(version => version + 1)} onOpenSupabase={() => setShowSupabaseModal(true)} />
@@ -394,69 +418,82 @@ const DashboardContent: React.FC = () => {
     if (currentBillingPeriod) setBillPeriod(currentBillingPeriod);
   };
 
+  const currentSection = isAdmin || ENTRY_SECTIONS.has(activeSection) ? activeSection : 'overview';
+
+  const tabAccent: Record<string, string> = {
+    overview: 'text-pooja-600',
+    'daily-entry': 'text-dairy-600',
+    'cow-groups': 'text-pooja-600',
+    calves: 'text-amber-600',
+    'cow-health': 'text-rose-600',
+    records: 'text-pooja-600',
+  };
+  const tabIconBg: Record<string, string> = {
+    overview: 'bg-pooja-50',
+    'daily-entry': 'bg-dairy-50',
+    'cow-groups': 'bg-pooja-50',
+    calves: 'bg-amber-50',
+    'cow-health': 'bg-rose-50',
+    records: 'bg-pooja-50',
+  };
+
+  const bottomTabs = [
+    { id: 'overview', label: 'Home', icon: Home },
+    { id: 'daily-entry', label: 'Milk Entry', icon: Droplets },
+    { id: 'cow-groups', label: 'Cows', icon: Users },
+    ...(isAdmin ? [
+      { id: 'calves', label: 'Calves', icon: Baby },
+      { id: 'records', label: 'Bills', icon: BarChart3 },
+    ] : []),
+  ];
+
   const sectionLinks = [
-    { id: 'daily-entry', label: 'Add milk', icon: Droplets },
-    { id: 'cow-groups', label: 'Cows & buffaloes', icon: Users },
-    { id: 'calves', label: 'Calves', icon: Baby },
-    { id: 'records', label: 'Bills & records', icon: BarChart3 },
-    { id: 'expenses', label: 'Expenses', icon: Receipt },
-    { id: 'overview', label: 'Today', icon: Home },
+    { id: 'overview', label: 'Home', icon: Home },
+    { id: 'daily-entry', label: 'Daily Milk Entry', icon: Droplets },
+    { id: 'cow-groups', label: 'Cows Milk', icon: Users },
+    { id: 'calves', label: 'Calves & Health', icon: Baby },
+    { id: 'cow-health', label: 'Cow Breeding & Health', icon: ShieldCheck },
+    { id: 'records', label: 'Bills & Records', icon: BarChart3 },
+    { id: 'expenses', label: 'Expenses & Profit', icon: Receipt },
   ].filter(section => isAdmin || ENTRY_SECTIONS.has(section.id));
 
-  const currentSection = isAdmin || ENTRY_SECTIONS.has(activeSection) ? activeSection : 'daily-entry';
-
   const pageTitles: Record<string, { title: string; subtitle: string }> = {
-    'daily-entry': { title: 'Daily milk', subtitle: 'Enter litres, fat, and lactometer reading. The price is calculated for you.' },
-    overview: { title: 'Today', subtitle: 'Start with this day, then the month’s three bills, then everything recorded so far.' },
-    records: { title: 'Bills and records', subtitle: '10-day bill, day-by-day records, and the monthly total.' },
-    'cow-groups': { title: 'Cows and buffaloes', subtitle: 'Milk from each animal, morning and evening kept separate.' },
-    calves: { title: 'Calves', subtitle: 'Calf name, mother, pregnancy, and date of birth.' },
-    expenses: { title: 'Expenses', subtitle: 'Feed, medicine, and other costs, next to milk income.' },
+    'daily-entry': { title: 'Daily Milk Entry', subtitle: 'Enter litres, fat, and lactometer reading. The price is calculated for you.' },
+    overview: { title: 'Overview', subtitle: 'Today’s milk, this month, and the graph behind every number.' },
+    records: { title: 'Bills & Records', subtitle: '10-day bill, day-by-day records, and the monthly total.' },
+    'cow-groups': { title: 'Cows Milk', subtitle: 'Daily morning and evening milk from each cow, plus monthly totals and trends.' },
+    calves: { title: 'Calves', subtitle: 'Calf directory, feeding guide, and day-to-day care.' },
+    'cow-health': { title: 'Cow Breeding & Health', subtitle: 'Mother cows, breeding & pregnancy tracker, and health records.' },
+    expenses: { title: 'Expenses & Profit', subtitle: 'Feed, medicine, and dairy costs next to milk income and net profit.' },
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-paper">
+    <div className="flex min-h-screen flex-col bg-paper pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0">
       <Header
         isAdmin={isAdmin}
         onOpenSettings={() => setShowSettingsModal(true)}
         onOpenSupabase={() => setShowSupabaseModal(true)}
         onOpenBill={handleOpenDefaultBill}
         onLogout={handleLogout}
-        userEmail={authEmail}
+        userEmail={authEmail ?? ''}
       />
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-5 sm:px-6 sm:py-7 lg:px-8">
-        <div
-          className="-mx-3 mb-4 flex gap-1 overflow-x-auto border-y border-ink-200 bg-white p-1 sm:mx-0 sm:mb-6 sm:rounded-xl sm:border lg:hidden"
-          aria-label="Dashboard pages"
-        >
-          {sectionLinks.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => navigateToSection(id)}
-              className={`flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
-              currentSection === id ? 'bg-forest-800 text-white' : 'text-ink-600 hover:bg-ink-50'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
-        </div>
-
+      <main className="mx-auto w-full max-w-[480px] flex-1 px-4 pb-6 pt-4 sm:px-5 lg:max-w-[1440px] lg:px-8 lg:py-6">
         <div className="flex min-w-0 items-start gap-6">
           <aside
             className="sticky top-24 hidden w-56 shrink-0 flex-col rounded-xl border border-ink-200/80 bg-white p-3 shadow-panel lg:flex"
             aria-label="Dashboard page navigation"
           >
-            <p className="px-3 pb-2 pt-1 text-xs font-semibold text-ink-400">Pages</p>
+            <p className="px-3 pb-2 pt-1 text-xs font-semibold text-ink-400">Menu</p>
             <nav className="space-y-0.5">
               {sectionLinks.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   onClick={() => navigateToSection(id)}
                   className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${
-                    currentSection === id ? 'bg-forest-800 text-white' : 'text-ink-600 hover:bg-ink-50'
+                    currentSection === id
+                      ? `${tabIconBg[id] ?? 'bg-pooja-50'} ${tabAccent[id] ?? 'text-pooja-600'}`
+                      : 'text-ink-600 hover:bg-ink-50'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />{label}
@@ -466,25 +503,32 @@ const DashboardContent: React.FC = () => {
             {isAdmin && (
               <>
                 <div className="my-3 border-t border-ink-100" />
-                <p className="px-3 pb-1 text-xs font-semibold text-ink-400">Rate</p>
+                <p className="px-3 pb-1 text-xs font-semibold text-ink-400">Rate & Pricing</p>
                 <button onClick={() => setShowChartModal(true)} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-ink-600 hover:bg-ink-50">
-                  <FileText className="h-4 w-4 shrink-0" />Rate chart
+                  <FileText className="h-4 w-4 shrink-0 text-dairy-600" />Rate Chart
                 </button>
                 <button onClick={() => setShowSettingsModal(true)} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-ink-600 hover:bg-ink-50">
-                  <Settings2 className="h-4 w-4 shrink-0" />Price formula
+                  <Settings2 className="h-4 w-4 shrink-0 text-pooja-600" />Rate Settings
                 </button>
               </>
             )}
           </aside>
 
-          <div className="min-w-0 w-full flex-1 space-y-5">
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight text-ink-900">{pageTitles[currentSection].title}</h2>
-              <p className="mt-0.5 text-sm text-ink-500">{pageTitles[currentSection].subtitle}</p>
-            </div>
+          <div className="min-w-0 w-full flex-1 space-y-4">
+            {currentSection !== 'overview' && (
+              <div>
+                <h2 className="text-xl font-semibold tracking-tight text-ink-900">{pageTitles[currentSection].title}</h2>
+                <p className="mt-0.5 hidden text-sm text-ink-500 sm:block">{pageTitles[currentSection].subtitle}</p>
+              </div>
+            )}
 
             {currentSection === 'overview' && (
-              <OverviewPage onOpenBillForPeriod={handleOpenBillForPeriod} />
+              <OverviewPage
+                onOpenBillForPeriod={handleOpenBillForPeriod}
+                onOpenChart={setChartMetric}
+                onNavigate={navigateToSection}
+                isAdmin={isAdmin}
+              />
             )}
 
             {currentSection === 'daily-entry' && (
@@ -505,14 +549,85 @@ const DashboardContent: React.FC = () => {
 
             {currentSection === 'cow-groups' && <CowGroupRecords />}
 
-            {currentSection === 'calves' && <CalfManager />}
+            {currentSection === 'calves' && <CalfManager view="calves" />}
+
+            {currentSection === 'cow-health' && <CalfManager view="cows" />}
 
             {currentSection === 'expenses' && <ExpensesManager />}
           </div>
         </div>
       </main>
 
-      <footer className="no-print border-t border-ink-200 bg-white py-4 text-center text-xs text-ink-400">
+      <nav
+        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(22,21,18,0.06)] lg:hidden"
+        aria-label="Main"
+      >
+          <div className={`mx-auto grid w-full max-w-[480px] ${bottomTabs.length + 1 === 6 ? 'grid-cols-6' : 'grid-cols-4'}`}>
+            {bottomTabs.map(({ id, label, icon: Icon }) => {
+              const active = currentSection === id && !showMore;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setShowMore(false);
+                    navigateToSection(id);
+                  }}
+                  className={`flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                    active ? (tabAccent[id] ?? 'text-pooja-600') : 'text-ink-500'
+                  }`}
+                >
+                  <span className={`flex h-8 w-12 items-center justify-center rounded-full ${active ? (tabIconBg[id] ?? 'bg-pooja-50') : ''}`}>
+                    <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
+                  </span>
+                  {label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowMore((open) => !open)}
+              className={`flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                showMore ? 'text-ink-800' : 'text-ink-500'
+              }`}
+            >
+              <span className={`flex h-8 w-12 items-center justify-center rounded-full ${showMore ? 'bg-ink-100' : ''}`}>
+                <MoreHorizontal className="h-5 w-5" />
+              </span>
+              More
+            </button>
+          </div>
+        </nav>
+
+        {showMore && (
+          <div className="fixed inset-0 z-30 lg:hidden">
+            <button type="button" className="absolute inset-0 bg-ink-900/40" aria-label="Close menu" onClick={() => setShowMore(false)} />
+            <div className="absolute inset-x-0 bottom-0 mx-auto max-w-[480px] rounded-t-3xl bg-white p-3 pb-6 shadow-panel">
+              <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-[0.12em] text-ink-400">More</p>
+              {isAdmin && (
+                <>
+                  <button type="button" onClick={() => { setShowMore(false); navigateToSection('cow-health'); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-ink-800 active:bg-ink-50">
+                    <ShieldCheck className="h-4 w-4 text-rose-600" /> Cow Breeding & Health
+                  </button>
+                  <button type="button" onClick={() => { setShowMore(false); navigateToSection('expenses'); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-ink-800 active:bg-ink-50">
+                    <Receipt className="h-4 w-4 text-pooja-600" /> Expenses & Profit
+                  </button>
+                  <button type="button" onClick={() => { setShowMore(false); setShowChartModal(true); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-ink-800 active:bg-ink-50">
+                    <FileText className="h-4 w-4 text-dairy-600" /> Rate Chart
+                  </button>
+                  <button type="button" onClick={() => { setShowMore(false); setShowSettingsModal(true); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-ink-800 active:bg-ink-50">
+                    <Settings2 className="h-4 w-4 text-pooja-600" /> Rate Settings
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={() => { setShowMore(false); handleLogout(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-ink-800 active:bg-ink-50">
+                Log out
+              </button>
+            </div>
+          </div>
+        )}
+
+      <footer className="no-print hidden border-t border-ink-200 bg-white py-4 text-center text-xs text-ink-400 lg:block">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">
           <p>© {new Date().getFullYear()} DairyFlow</p>
           <p>Milk, price, and bills in one place</p>
@@ -526,6 +641,9 @@ const DashboardContent: React.FC = () => {
       {showSupabaseModal && <SupabaseConfigModal onClose={handleSupabaseModalClose} />}
       {billPeriod && (
         <PrintableBillModal period={billPeriod} onClose={() => setBillPeriod(null)} />
+      )}
+      {chartMetric && (
+        <MetricChartSheet metric={chartMetric} onClose={() => setChartMetric(null)} />
       )}
     </div>
   );

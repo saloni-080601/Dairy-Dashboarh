@@ -9,6 +9,8 @@ import {
   CalfRecordInput,
   CowBreedingRecord,
   CowBreedingInput,
+  CowBreedingAttempt,
+  CowBreedingAttemptInput,
   CowHealthRecord,
   CowHealthRecordInput,
 } from '../types/dairy';
@@ -393,18 +395,107 @@ export async function saveBreedingRecord(
   if (!client) return { success: false, error: 'Supabase is not configured. Mother/breeding data was not saved.' };
 
   try {
-    const lookup = input.id
-      ? await client.from('cow_breeding').select('id, cow_id').eq('id', input.id).maybeSingle()
-      : await client.from('cow_breeding').select('id, cow_id').eq('cow_id', record.cow_id).maybeSingle();
-    const existing = lookup.data;
-    const lookupError = lookup.error;
-    if (lookupError) return { success: false, error: lookupError.message };
+    // Look the row up by id first, then by cow_id. Use limit(1) instead of
+    // maybeSingle so legacy duplicate rows cannot break the update.
+    const runLookup = (column: 'id' | 'cow_id', value: string) =>
+      client.from('cow_breeding').select('id, cow_id').eq(column, value)
+        .order('updated_at', { ascending: false })
+        .limit(1);
+
+    // Look the row up by id first, then by cow_id. Use limit(1) instead of
+    // maybeSingle so legacy duplicate rows cannot break the update.
+    let matches: { id: string; cow_id: string }[] | null = null;
+    if (input.id) {
+      const byId = await runLookup('id', input.id);
+      if (byId.error) return { success: false, error: byId.error.message };
+      matches = byId.data;
+      // If the id did not match (stale/duplicate data), fall back to cow_id.
+      if (!matches?.length) {
+        const byCow = await runLookup('cow_id', record.cow_id);
+        if (byCow.error) return { success: false, error: byCow.error.message };
+        matches = byCow.data;
+      }
+    } else {
+      const byCow = await runLookup('cow_id', record.cow_id);
+      if (byCow.error) return { success: false, error: byCow.error.message };
+      matches = byCow.data;
+    }
+    const existing = matches?.[0];
 
     const result = existing
-      ? await client.from('cow_breeding').update({ ...record, cow_id: existing.cow_id }).eq('id', existing.id).select('*').single()
+      ? await client.from('cow_breeding')
+          .update({ ...record, id: existing.id, cow_id: existing.cow_id })
+          .eq('id', existing.id)
+          .select('*')
+          .single()
       : await client.from('cow_breeding').insert({ ...record, created_at: now }).select('*').single();
     if (result.error) return { success: false, error: result.error.message };
     return { success: true, data: result.data as CowBreedingRecord };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function fetchBreedingAttempts(): Promise<{ data: CowBreedingAttempt[]; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { data: [], error: 'Supabase is not configured.' };
+
+  try {
+    const [attemptsResult, cowNames] = await Promise.all([
+      client.from('cow_breeding_attempts').select('*').order('created_at', { ascending: false }),
+      getCowNameById(client),
+    ]);
+    const { data, error } = attemptsResult;
+    if (error) return { data: [], error: error.message };
+    return {
+      data: (data ?? []).map(row => ({
+        ...row,
+        cow_id: cowNames.get(String(row.cow_id)) ?? normalizeCowName(String(row.cow_id)),
+      })) as CowBreedingAttempt[],
+    };
+  } catch (err) {
+    return { data: [], error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function saveBreedingAttempt(
+  input: CowBreedingAttemptInput
+): Promise<{ success: boolean; data?: CowBreedingAttempt; error?: string }> {
+  const now = new Date().toISOString();
+  const record: CowBreedingAttempt = {
+    id: input.id || `attempt-${input.cow_id}-${Date.now()}`,
+    cow_id: input.cow_id,
+    heat_date: input.heat_date,
+    ai_date: input.ai_date,
+    sire_code: input.sire_code,
+    technician: input.technician,
+    result: input.result,
+    notes: input.notes,
+    updated_at: now,
+  };
+
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Breeding attempt was not saved.' };
+
+  try {
+    const result = input.id
+      ? await client.from('cow_breeding_attempts').update(record).eq('id', input.id).select('*').single()
+      : await client.from('cow_breeding_attempts').insert({ ...record, created_at: now }).select('*').single();
+    if (result.error) return { success: false, error: result.error.message };
+    return { success: true, data: result.data as CowBreedingAttempt };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function deleteBreedingAttempt(id: string): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Breeding attempt was not deleted.' };
+
+  try {
+    const { error } = await client.from('cow_breeding_attempts').delete().eq('id', id);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }

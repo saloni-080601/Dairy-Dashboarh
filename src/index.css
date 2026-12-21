@@ -21,7 +21,7 @@
 
 @layer components {
   .panel {
-    @apply overflow-hidden rounded-xl border border-ink-200/80 bg-white shadow-panel;
+    @apply overflow-hidden rounded-2xl border border-ink-200/70 bg-white shadow-panel;
   }
 
   .field-label {
@@ -29,11 +29,11 @@
   }
 
   .field-input {
-    @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5 font-mono text-[15px] font-medium text-ink-900 outline-none transition placeholder:text-ink-300 focus:border-forest-600 focus:ring-2 focus:ring-forest-600/15;
+    @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5 font-mono text-[15px] font-medium text-ink-900 outline-none transition placeholder:text-ink-300 focus:border-pooja-600 focus:ring-2 focus:ring-pooja-600/15;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-forest-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-forest-900 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-pooja-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-pooja-700 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
