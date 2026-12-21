@@ -61,16 +61,16 @@ export const MonthlySummaryTable: React.FC = () => {
     <section className="panel" aria-labelledby="monthly-summary-heading">
       <div className="flex flex-col gap-3 border-b border-ink-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-ink-50 p-2 text-forest-800"><CalendarRange className="h-5 w-5" /></div>
+          <div className="rounded-lg bg-ink-50 p-2 text-pooja-800"><CalendarRange className="h-5 w-5" /></div>
           <div>
             <h2 id="monthly-summary-heading" className="text-sm font-semibold text-ink-900">Monthly collection</h2>
             <p className="text-xs text-ink-400">Milk, collection days, and revenue by month.</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <div className="rounded-lg bg-forest-50 px-3 py-2 sm:text-right">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-forest-700">Total Revenue</p>
-            <p className="font-mono text-lg font-bold text-forest-900">{money(totals.amount)}</p>
+          <div className="rounded-lg bg-pooja-50 px-3 py-2 sm:text-right">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-pooja-700">Total Revenue</p>
+            <p className="font-mono text-lg font-bold text-pooja-900">{money(totals.amount)}</p>
           </div>
           <div className="rounded-lg bg-ink-50 px-3 py-2 sm:text-right">
             <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500">Average Revenue / Day</p>
@@ -103,7 +103,7 @@ export const MonthlySummaryTable: React.FC = () => {
                 <td className="text-right font-mono font-semibold">{litres(month.totalLitres)}</td>
                 <td className="text-right font-mono">{month.totalLitres ? `${(month.weightedFat / month.totalLitres).toFixed(2)}%` : '—'}</td>
                 <td className="text-right font-mono">{month.totalLitres ? money(month.amount / month.totalLitres) : '—'}</td>
-                <td className="text-right font-mono font-semibold text-forest-800">{money(month.amount)}</td>
+                <td className="text-right font-mono font-semibold text-pooja-800">{money(month.amount)}</td>
                 <td className="text-right font-mono">{money(month.days ? month.amount / month.days : 0)}</td>
               </tr>
             )) : (
@@ -119,7 +119,7 @@ export const MonthlySummaryTable: React.FC = () => {
               <td className="text-right font-mono">{litres(totals.totalLitres)}</td>
               <td className="text-right font-mono">{totals.totalLitres ? `${(totals.weightedFat / totals.totalLitres).toFixed(2)}%` : '—'}</td>
               <td className="text-right font-mono">{totals.totalLitres ? money(totals.amount / totals.totalLitres) : '—'}</td>
-              <td className="text-right font-mono text-forest-800">{money(totals.amount)}</td>
+              <td className="text-right font-mono text-pooja-800">{money(totals.amount)}</td>
               <td className="text-right font-mono">{money(totals.days ? totals.amount / totals.days : 0)}</td>
             </tr>
           </tfoot>}

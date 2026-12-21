@@ -54,14 +54,14 @@ export const TenDayPeriodCard: React.FC<TenDayPeriodCardProps> = ({ onOpenBillFo
 
   return (
     <div className="panel">
-      <div className="flex flex-col justify-between gap-3 border-b border-ink-100 bg-forest-800 px-5 py-4 text-white sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-3 border-b border-ink-100 bg-pooja-800 px-5 py-4 text-white sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-white/10 p-2">
-            <CalendarDays className="h-5 w-5 text-forest-100" />
+            <CalendarDays className="h-5 w-5 text-pooja-100" />
           </div>
           <div>
             <h3 className="text-base font-semibold tracking-tight">10-day bill</h3>
-            <p className="text-xs text-forest-100">
+            <p className="text-xs text-pooja-100">
               {activePeriod.periodLabel} ({activePeriod.startDate} to {activePeriod.endDate})
             </p>
           </div>
@@ -86,7 +86,7 @@ export const TenDayPeriodCard: React.FC<TenDayPeriodCardProps> = ({ onOpenBillFo
           <button
             onClick={() => onOpenBillForPeriod(activePeriod)}
             disabled={activePeriod.daysWithEntries === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-forest-900 hover:bg-forest-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-pooja-900 hover:bg-pooja-50 disabled:cursor-not-allowed disabled:opacity-50"
             title="Print or view detailed bill slip for this period"
           >
             <Printer className="h-3.5 w-3.5" />
@@ -183,7 +183,7 @@ export const TenDayPeriodCard: React.FC<TenDayPeriodCardProps> = ({ onOpenBillFo
                     <td>{r.evening ? `${r.evening.quantity}L @ ₹${r.evening.rate_per_liter}` : '—'}</td>
                     <td className="text-right font-mono">{r.evening ? `₹${r.evening.amount.toLocaleString('en-IN')}` : '—'}</td>
                     <td className="text-right font-mono font-semibold">{r.totalQuantity} L</td>
-                    <td className="text-right font-mono font-semibold text-forest-800">₹{r.totalAmount.toLocaleString('en-IN')}</td>
+                    <td className="text-right font-mono font-semibold text-pooja-800">₹{r.totalAmount.toLocaleString('en-IN')}</td>
                   </tr>
                 ))}
               </tbody>

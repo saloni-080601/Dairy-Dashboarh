@@ -43,7 +43,7 @@ export const TenDayStatCard: React.FC<TenDayStatCardProps> = ({
                 }}
                 className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
                   isSel
-                    ? 'bg-forest-800 text-white shadow-xs'
+                    ? 'bg-pooja-800 text-white shadow-xs'
                     : 'text-ink-600 hover:text-ink-900'
                 }`}
                 title={`Cycle ${c}: ${c === 1 ? '1-10' : c === 2 ? '11-20' : `21-${daysInMonth}`} ${monthShort}`}
@@ -88,8 +88,8 @@ export const TenDayStatCard: React.FC<TenDayStatCardProps> = ({
                 e.stopPropagation();
                 onSelectCycle(p.cycleNumber);
               }}
-              className={`hover:text-forest-800 transition ${
-                isSel ? 'font-bold text-forest-800' : 'text-ink-500'
+              className={`hover:text-pooja-800 transition ${
+                isSel ? 'font-bold text-pooja-800' : 'text-ink-500'
               }`}
             >
               {label}: ₹{p.totalAmount >= 1000 ? `${(p.totalAmount / 1000).toFixed(1)}k` : p.totalAmount.toLocaleString('en-IN')}
@@ -128,22 +128,22 @@ export const OverviewTenDayGroups: React.FC<OverviewTenDayGroupsProps> = ({
     <div className="space-y-3">
       <div className="flex flex-col gap-2 px-0.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <CalendarDays className="h-4 w-4 text-forest-800" />
+          <CalendarDays className="h-4 w-4 text-pooja-800" />
           <h3 className="text-sm font-semibold tracking-tight text-ink-900">Billing cycles</h3>
           <input
             type="month"
             value={monthKey}
             onChange={(event) => onMonthChange?.(event.target.value)}
-            className="rounded-lg border border-ink-200 px-2.5 py-1 text-sm font-semibold text-ink-900 focus:border-forest-600 focus:outline-none"
+            className="rounded-lg border border-ink-200 px-2.5 py-1 text-sm font-semibold text-ink-900 focus:border-pooja-600 focus:outline-none"
             aria-label="Select billing month"
           />
         </div>
-        <p className="text-xs text-ink-400">
-          Select a cycle to highlight it. The printer opens that cycle’s bill.
+        <p className="hidden text-xs text-ink-400 sm:block">
+          Tap a cycle. The printer opens that bill.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:snap-none sm:grid-cols-3 sm:overflow-visible sm:px-0">
         {periods.map((period) => {
           const isCurrent = period.cycleNumber === activeCycle;
           const isSelected = period.cycleNumber === selectedCycle;
@@ -158,9 +158,9 @@ export const OverviewTenDayGroups: React.FC<OverviewTenDayGroupsProps> = ({
             <div
               key={period.id}
               onClick={() => onSelectCycle(period.cycleNumber)}
-              className={`panel cursor-pointer p-4 transition-all hover:border-forest-700/50 hover:shadow-sm ${
+              className={`panel w-[82%] shrink-0 snap-start cursor-pointer p-4 transition active:scale-[0.99] sm:w-auto sm:shrink ${
                 isSelected
-                  ? 'border-forest-700 ring-2 ring-forest-800/15 bg-forest-50/20'
+                  ? 'border-pooja-600 ring-2 ring-pooja-600/20'
                   : 'bg-white'
               }`}
             >
@@ -175,7 +175,7 @@ export const OverviewTenDayGroups: React.FC<OverviewTenDayGroupsProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5">
                   {isCurrent && (
-                    <span className="rounded-full bg-forest-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-forest-800">
+                    <span className="rounded-full bg-pooja-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-pooja-800">
                       Active
                     </span>
                   )}
@@ -187,7 +187,7 @@ export const OverviewTenDayGroups: React.FC<OverviewTenDayGroupsProps> = ({
                         onOpenBillForPeriod(period);
                       }}
                       disabled={period.daysWithEntries === 0}
-                      className="rounded-md p-1 text-ink-400 hover:bg-forest-100 hover:text-forest-800 disabled:opacity-30 disabled:pointer-events-none"
+                      className="rounded-md p-1 text-ink-400 hover:bg-pooja-100 hover:text-pooja-800 disabled:opacity-30 disabled:pointer-events-none"
                       title="Print or view bill slip"
                     >
                       <Printer className="h-3.5 w-3.5" />

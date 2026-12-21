@@ -127,7 +127,7 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({ onSelectDateForEdit 
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
               aria-label="Filter records by month and year"
-              className="w-44 rounded-lg border border-ink-200 bg-white py-1.5 pl-8 pr-3 text-xs font-medium text-ink-700 outline-none focus:border-forest-600 focus:ring-2 focus:ring-forest-600/15 sm:w-48"
+              className="w-44 rounded-lg border border-ink-200 bg-white py-1.5 pl-8 pr-3 text-xs font-medium text-ink-700 outline-none focus:border-pooja-600 focus:ring-2 focus:ring-pooja-600/15 sm:w-48"
             />
           </div>
 
@@ -177,7 +177,7 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({ onSelectDateForEdit 
               <th>PM rate</th>
               <th className="text-right">PM amount</th>
               <th className="bg-orange-200 text-right text-orange-950">Total L</th>
-              <th className="bg-emerald-200 text-right text-emerald-950">Day total</th>
+              <th className="bg-pooja-200 text-right text-pooja-800">Day total</th>
             </tr>
           </thead>
           <tbody>
@@ -194,7 +194,7 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({ onSelectDateForEdit 
                   key={r.date}
                   className={index % 2 === 0
                     ? 'bg-orange-50 hover:bg-orange-100'
-                    : 'bg-emerald-50 hover:bg-emerald-100'}
+                    : 'bg-pooja-50 hover:bg-pooja-100'}
                 >
                   <td className="whitespace-nowrap font-semibold text-ink-900">
                     <button
@@ -227,7 +227,7 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({ onSelectDateForEdit 
                   <td className="whitespace-nowrap font-mono">{r.evening ? `₹${r.evening.rate_per_liter.toFixed(2)}` : '—'}</td>
                   <td className="whitespace-nowrap text-right font-mono">{r.evening ? `₹${r.evening.amount.toLocaleString('en-IN')}` : '—'}</td>
                   <td className="whitespace-nowrap bg-orange-100 text-right font-mono font-bold text-orange-950">{r.totalQuantity} L</td>
-                  <td className="whitespace-nowrap bg-emerald-100 text-right font-mono font-bold text-emerald-950">₹{r.totalAmount.toLocaleString('en-IN')}</td>
+                  <td className="whitespace-nowrap bg-pooja-100 text-right font-mono font-bold text-pooja-800">₹{r.totalAmount.toLocaleString('en-IN')}</td>
                 </tr>
               ))
             )}

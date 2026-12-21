@@ -42,7 +42,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
   const [fat, setFat] = useState<string>('');
   const [clr, setClr] = useState<string>('');
   const [quantity, setQuantity] = useState<string>('');
-  const [milkType, setMilkType] = useState<MilkType>('auto');
+  const [milkType, setMilkType] = useState<MilkType>('cow');
   const [batchLabel, setBatchLabel] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -64,7 +64,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
     setFat('');
     setClr('');
     setQuantity('');
-    setMilkType('auto');
+    setMilkType('cow');
     setBatchLabel('');
     setNotes('');
     setError('');
@@ -75,7 +75,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
     setFat(entry.fat.toString());
     setClr(entry.clr.toString());
     setQuantity(entry.quantity.toString());
-    setMilkType(entry.milk_type || 'auto');
+    setMilkType(entry.milk_type === 'buffalo' ? 'buffalo' : 'cow');
     setBatchLabel(entry.batch_label || '');
     setNotes(entry.notes || '');
     setError('');
@@ -145,7 +145,6 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
 
         <div className="mb-5 flex flex-wrap gap-2">
           {([
-            { id: 'auto' as const, label: 'Auto' },
             { id: 'cow' as const, label: 'Cow' },
             { id: 'buffalo' as const, label: 'Buffalo' },
           ]).map((option) => (
@@ -163,7 +162,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
             </button>
           ))}
         </div>
-        <p className="-mt-3 mb-5 text-xs text-ink-400">Auto picks cow or buffalo from the fat. Choose Cow or Buffalo if you already know.</p>
+        <p className="-mt-3 mb-5 text-xs text-ink-400">Select Cow or Buffalo manually. Fat and CLR only look up the rate.</p>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="block">
@@ -229,7 +228,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
             {isSaving ? 'Saving…' : editingId ? 'Update entry' : 'Save entry'}
           </button>
           {showSavedFeedback && (
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-forest-700" role="status">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-pooja-700" role="status">
               <Check className="h-4 w-4" /> Saved
             </p>
           )}
@@ -291,7 +290,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
               </thead>
               <tbody>
                 {entries.map((entry, idx) => (
-                  <tr key={entry.id} className={editingId === entry.id ? 'bg-forest-50' : 'bg-white'}>
+                  <tr key={entry.id} className={editingId === entry.id ? 'bg-pooja-50' : 'bg-white'}>
                     <td>
                       <span className="font-semibold text-ink-900">{entry.batch_label || `Batch ${idx + 1}`}</span>
                       <span className="ml-2 text-xs text-ink-400">
@@ -307,7 +306,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
                       <button
                         type="button"
                         onClick={() => handleStartEdit(entry)}
-                        className="rounded-md p-1.5 text-ink-400 hover:bg-ink-50 hover:text-forest-800"
+                        className="rounded-md p-1.5 text-ink-400 hover:bg-ink-50 hover:text-pooja-800"
                         title="Edit"
                       >
                         <Edit2 className="h-3.5 w-3.5" />

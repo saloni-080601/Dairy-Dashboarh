@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { format, parseISO, addDays, subDays } from 'date-fns';
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
   Calendar,
   CalendarRange,
   Plus,
@@ -18,6 +29,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
+import { StatCard } from './StatCard';
 import {
   createCowProfile,
   CowMilkRecord as ApiCowMilkRecord,
@@ -25,7 +37,6 @@ import {
   saveCowMilkRecord as saveCowMilkRecordApi,
   getSupabaseClient,
 } from '../lib/supabase';
-import { COW_GROUPS, COW_GROUP_DAYS } from '../lib/cowGroupData';
 
 interface CowProfile {
   id: string;
@@ -46,6 +57,25 @@ const litres = (value: number | null | undefined) => (value == null ? '—' : `$
 
 const STORAGE_KEY_COWS = 'dairy_cows_list';
 const STORAGE_KEY_COW_RECORDS = 'dairy_cow_records';
+
+function removeSeededCowSheetData() {
+  try {
+    const storedRecords = localStorage.getItem(STORAGE_KEY_COW_RECORDS);
+    const records = storedRecords ? JSON.parse(storedRecords) as CowMilkRecord[] : [];
+    const userRecords = Array.isArray(records) ? records.filter(record => !record.id.startsWith('seed-')) : [];
+    localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(userRecords));
+
+    const storedCows = localStorage.getItem(STORAGE_KEY_COWS);
+    const cows = storedCows ? JSON.parse(storedCows) as CowProfile[] : [];
+    if (Array.isArray(cows)) {
+      const userCowIds = new Set(userRecords.map(record => record.cowId));
+      const remainingCows = cows.filter(cow => !/^sheet-G(?:1|2|3|4|6|7|8)$/.test(cow.id) || userCowIds.has(cow.id));
+      localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(remainingCows));
+    }
+  } catch {
+    // Keep malformed legacy data intact; it is no longer used by the Cow Sheet.
+  }
+}
 
 export const CowGroupRecords: React.FC = () => {
   const { dailyRecords, rateSettings } = useDairy();
@@ -70,6 +100,8 @@ export const CowGroupRecords: React.FC = () => {
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   });
+  const [chartMonth, setChartMonth] = useState('all');
+  const [chartType, setChartType] = useState<'line' | 'bar'>('line');
 
   // Selected date for Daily Collection & Entry Tab
   const [selectedDayDate, setSelectedDayDate] = useState<string>(localDate);
@@ -110,80 +142,31 @@ export const CowGroupRecords: React.FC = () => {
     setBulkQuantities({});
   }, [selectedDayDate, entrySession]);
 
-  // Load cows & records (Supabase with localStorage & default fallback)
+  // Load cows and records from Supabase only; never create local demo rows.
   useEffect(() => {
     let isActive = true;
     const load = async () => {
       setIsLoading(true);
+      removeSeededCowSheetData();
       const result = await fetchCowCollection();
       if (!isActive) return;
       if (result.error) {
         setLoadError(result.error);
-      } else {
-        setLoadError('');
+        setCows([]);
+        setCowRecords([]);
+        setIsLoading(false);
+        return;
       }
 
-      let loadedCows: CowProfile[] = [];
-      let loadedRecords: CowMilkRecord[] = [];
-
-      if (!result.error && result.cows.length > 0) {
-        loadedCows = result.cows;
-        loadedRecords = result.records.map(record => ({
-          id: record.id,
-          cowId: record.cow_id,
-          date: record.date,
-          session: record.session,
-          quantity: record.quantity,
-        }));
-        localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(loadedCows));
-        localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(loadedRecords));
-      } else {
-        // Fallback to localStorage
-        const savedCows = localStorage.getItem(STORAGE_KEY_COWS);
-        const savedRecords = localStorage.getItem(STORAGE_KEY_COW_RECORDS);
-        if (savedCows) {
-          try { loadedCows = JSON.parse(savedCows); } catch { loadedCows = []; }
-        }
-        if (savedRecords) {
-          try { loadedRecords = JSON.parse(savedRecords); } catch { loadedRecords = []; }
-        }
-
-        // Default seed from cowGroupData if still empty
-        if (loadedCows.length === 0) {
-          loadedCows = COW_GROUPS.map(name => ({ id: `sheet-${name}`, name }));
-          localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(loadedCows));
-        }
-
-        if (loadedRecords.length === 0) {
-          const seeded: CowMilkRecord[] = [];
-          for (const d of COW_GROUP_DAYS) {
-            for (const [groupName, vals] of Object.entries(d.groups)) {
-              const cow = loadedCows.find(c => c.name === groupName);
-              if (!cow) continue;
-              if (vals.morning != null) {
-                seeded.push({
-                  id: `seed-${cow.id}-${d.date}-m`,
-                  cowId: cow.id,
-                  date: d.date,
-                  session: 'morning',
-                  quantity: vals.morning,
-                });
-              }
-              if (vals.evening != null) {
-                seeded.push({
-                  id: `seed-${cow.id}-${d.date}-e`,
-                  cowId: cow.id,
-                  date: d.date,
-                  session: 'evening',
-                  quantity: vals.evening,
-                });
-              }
-            }
-          }
-          loadedRecords = seeded;
-          localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(loadedRecords));
-        }
-      }
+      setLoadError('');
+      const loadedCows: CowProfile[] = result.cows;
+      const loadedRecords: CowMilkRecord[] = result.records.map(record => ({
+        id: record.id,
+        cowId: record.cow_id,
+        date: record.date,
+        session: record.session,
+        quantity: record.quantity,
+      }));
 
       setCows(loadedCows);
       setCowRecords(loadedRecords);
@@ -364,6 +347,38 @@ export const CowGroupRecords: React.FC = () => {
     };
   }, [cowRecords, overallAvgRate]);
 
+  const chartCow = cows.find(cow => cow.name === selectedCow);
+  const chartMonths = useMemo(() => {
+    return Array.from(new Set(cowRecords
+      .filter(record => !chartCow || record.cowId === chartCow.id)
+      .map(record => record.date.slice(0, 7))))
+      .sort((a, b) => b.localeCompare(a));
+  }, [chartCow, cowRecords]);
+
+  const cowMilkChart = useMemo(() => {
+    if (!chartCow) return [];
+    const relevantRecords = cowRecords.filter(record =>
+      record.cowId === chartCow.id && (chartMonth === 'all' || record.date.startsWith(chartMonth))
+    );
+    const totalsByDate = new Map<string, number>();
+    for (const record of relevantRecords) {
+      totalsByDate.set(record.date, (totalsByDate.get(record.date) ?? 0) + record.quantity);
+    }
+    return [...totalsByDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, milk]) => ({ date, milk: Number(milk.toFixed(1)) }));
+  }, [chartCow, chartMonth, cowRecords]);
+
+  const cowMilkExtremes = useMemo(() => {
+    if (cowMilkChart.length === 0) return { highest: null, lowest: null, average: null };
+    const average = cowMilkChart.reduce((total, entry) => total + entry.milk, 0) / cowMilkChart.length;
+    return {
+      highest: cowMilkChart.reduce((best, entry) => entry.milk > best.milk ? entry : best),
+      lowest: cowMilkChart.reduce((best, entry) => entry.milk < best.milk ? entry : best),
+      average: Number(average.toFixed(1)),
+    };
+  }, [cowMilkChart]);
+
   // -------------------------------------------------------------
   // Actions: Save Cow, Save Milk Record, Delete Record
   // -------------------------------------------------------------
@@ -378,11 +393,14 @@ export const CowGroupRecords: React.FC = () => {
     setIsSaving(true);
     const result = await createCowProfile(name);
     setIsSaving(false);
+    if (result.error || !result.cow) {
+      setFormMessage(result.error || 'Could not save cow to Supabase.');
+      return;
+    }
 
-    const newCow: CowProfile = result.cow ?? { id: `local-cow-${Date.now()}`, name };
+    const newCow: CowProfile = result.cow;
     const updatedCows = [...cows, newCow];
     setCows(updatedCows);
-    localStorage.setItem(STORAGE_KEY_COWS, JSON.stringify(updatedCows));
 
     setEntryCowId(newCow.id);
     setSelectedCow(newCow.name);
@@ -405,6 +423,7 @@ export const CowGroupRecords: React.FC = () => {
 
       setIsSaving(true);
       const savedRecords: CowMilkRecord[] = [];
+      const saveErrors: string[] = [];
       for (const item of entries) {
         const result = await saveCowMilkRecordApi({
           cow_id: item.cow.id,
@@ -412,19 +431,21 @@ export const CowGroupRecords: React.FC = () => {
           session: entrySession,
           quantity: item.quantity,
         });
-        savedRecords.push(result.record
-          ? { id: result.record.id, cowId: result.record.cow_id, date: result.record.date, session: result.record.session, quantity: result.record.quantity }
-          : { id: `local-rec-${item.cow.id}-${selectedDayDate}-${entrySession}`, cowId: item.cow.id, date: selectedDayDate, session: entrySession, quantity: item.quantity });
+        if (result.record) {
+          savedRecords.push({ id: result.record.id, cowId: result.record.cow_id, date: result.record.date, session: result.record.session, quantity: result.record.quantity });
+        } else {
+          saveErrors.push(`${item.cow.name}: ${result.error || 'Supabase save failed.'}`);
+        }
       }
       setIsSaving(false);
       setCowRecords(current => {
         const savedKeys = new Set(savedRecords.map(record => `${record.cowId}:${record.date}:${record.session}`));
-        const updated = [...savedRecords, ...current.filter(record => !savedKeys.has(`${record.cowId}:${record.date}:${record.session}`))];
-        localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(updated));
-        return updated;
+        return [...savedRecords, ...current.filter(record => !savedKeys.has(`${record.cowId}:${record.date}:${record.session}`))];
       });
       setBulkQuantities({});
-      setFormMessage(`Saved ${savedRecords.length} ${entrySession} entr${savedRecords.length === 1 ? 'y' : 'ies'} for ${selectedDayDate}.`);
+      setFormMessage(saveErrors.length
+        ? `${savedRecords.length} saved; ${saveErrors.join(' ')}`
+        : `Saved ${savedRecords.length} ${entrySession} entr${savedRecords.length === 1 ? 'y' : 'ies'} for ${selectedDayDate}.`);
       return;
     }
 
@@ -455,30 +476,24 @@ export const CowGroupRecords: React.FC = () => {
       quantity: milkQuantity,
     });
     setIsSaving(false);
+    if (!result.record) {
+      setFormMessage(result.error || 'Could not save milk record to Supabase.');
+      return;
+    }
 
-    const saved: CowMilkRecord = result.record
-      ? {
-          id: result.record.id,
-          cowId: result.record.cow_id,
-          date: result.record.date,
-          session: result.record.session,
-          quantity: result.record.quantity,
-        }
-      : {
-          id: `local-rec-${targetCow.id}-${selectedDayDate}-${entrySession}`,
-          cowId: targetCow.id,
-          date: selectedDayDate,
-          session: entrySession,
-          quantity: milkQuantity,
-        };
+    const saved: CowMilkRecord = {
+      id: result.record.id,
+      cowId: result.record.cow_id,
+      date: result.record.date,
+      session: result.record.session,
+      quantity: result.record.quantity,
+    };
 
     setCowRecords(current => {
       const filtered = current.filter(
         record => !(record.cowId === saved.cowId && record.date === saved.date && record.session === saved.session)
       );
-      const updated = [saved, ...filtered];
-      localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(updated));
-      return updated;
+      return [saved, ...filtered];
     });
 
     setSelectedCow(targetCow.name);
@@ -501,18 +516,20 @@ export const CowGroupRecords: React.FC = () => {
   const handleDeleteRecord = async (cowId: string, date: string, session: 'morning' | 'evening') => {
     if (!window.confirm(`Delete this ${session} record?`)) return;
 
-    setCowRecords(current => {
-      const updated = current.filter(
-        r => !(r.cowId === cowId && r.date === date && r.session === session)
-      );
-      localStorage.setItem(STORAGE_KEY_COW_RECORDS, JSON.stringify(updated));
-      return updated;
-    });
-
     const client = getSupabaseClient();
-    if (client) {
-      await client.from('cow_milk_records').delete().match({ cow_id: cowId, date, session });
+    if (!client) {
+      setFormMessage('Supabase connection is required to delete cow milk records.');
+      return;
     }
+    const { error } = await client.from('cow_milk_records').delete().match({ cow_id: cowId, date, session });
+    if (error) {
+      setFormMessage(error.message);
+      return;
+    }
+
+    setCowRecords(current => current.filter(
+      r => !(r.cowId === cowId && r.date === date && r.session === session)
+    ));
     setFormMessage('Record deleted.');
   };
 
@@ -537,37 +554,31 @@ export const CowGroupRecords: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Tab Switcher */}
-      <div className="flex gap-1 rounded-xl bg-ink-100 p-1.5 shadow-xs">
+      <div className="flex gap-1 rounded-lg bg-ink-100 p-1">
         <button
           type="button"
           onClick={() => setActiveTab('daily')}
-          className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
+          className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-xs font-semibold transition sm:text-sm ${
             activeTab === 'daily'
               ? 'bg-white text-ink-900 shadow-sm'
-              : 'text-ink-600 hover:text-ink-900 hover:bg-white/50'
+              : 'text-ink-500 hover:text-ink-800'
           }`}
         >
-          <Calendar className="h-4 w-4 text-forest-800" />
-          <span>Daily Collection &amp; Entry</span>
-          <span className="hidden rounded-full bg-forest-100 px-2 py-0.5 text-[10px] font-bold text-forest-800 sm:inline">
-            Form &amp; All Cows
-          </span>
+          <Calendar className="h-4 w-4 text-pooja-600" />
+          <span>Daily Collection</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('history')}
-          className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
+          className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-xs font-semibold transition sm:text-sm ${
             activeTab === 'history'
               ? 'bg-white text-ink-900 shadow-sm'
-              : 'text-ink-600 hover:text-ink-900 hover:bg-white/50'
+              : 'text-ink-500 hover:text-ink-800'
           }`}
         >
-          <CalendarRange className="h-4 w-4 text-forest-800" />
-          <span>Cow Collection History &amp; Totals</span>
-          <span className="hidden rounded-full bg-ink-200 px-2 py-0.5 text-[10px] font-bold text-ink-700 sm:inline">
-            Monthly
-          </span>
+          <CalendarRange className="h-4 w-4 text-dairy-600" />
+          <span>History &amp; Totals</span>
         </button>
       </div>
 
@@ -584,23 +595,28 @@ export const CowGroupRecords: React.FC = () => {
         <div className="space-y-6">
           {/* Top Form Panel */}
           <div className="panel overflow-hidden">
-            <div className="flex flex-col gap-2 border-b border-ink-100 bg-forest-800 px-5 py-4 text-white sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-forest-200">
-                  Daily Logging
-                </p>
-                <h3 className="mt-0.5 text-base font-semibold tracking-tight text-white">
-                  Cow Milk Entry Form
-                </h3>
+            <div className="flex flex-col gap-2 border-b border-ink-100 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-pooja-100 text-pooja-700">
+                  <Droplets className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-400">
+                    Daily Logging
+                  </p>
+                  <h3 className="mt-0.5 text-base font-semibold tracking-tight text-ink-900">
+                    Cow Milk Entry Form
+                  </h3>
+                </div>
               </div>
               <div className="flex items-center gap-2">
-                <span className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-forest-100">
-                  {cows.length} Cows registered
+                <span className="rounded-full bg-pooja-50 px-2.5 py-1 text-xs font-semibold text-pooja-700">
+                  {cows.length} cows registered
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowAddCow(!showAddCow)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-xs font-semibold text-forest-900 transition hover:bg-forest-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-pooja-200 bg-pooja-50 px-3 py-1.5 text-xs font-semibold text-pooja-700 transition hover:bg-pooja-100"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>{showAddCow ? 'Close' : 'Add Cow'}</span>
@@ -610,10 +626,10 @@ export const CowGroupRecords: React.FC = () => {
 
             {/* Quick Register Cow Drawer */}
             {showAddCow && (
-              <div className="border-b border-ink-200 bg-forest-50/50 p-4">
+              <div className="border-b border-ink-200 bg-pooja-50/50 p-4">
                 <div className="mx-auto max-w-xl space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-forest-900">
+                    <span className="text-xs font-semibold text-pooja-900">
                       Register new cow (e.g. G9, G10, Ganga)
                     </span>
                     <span className="text-[11px] text-ink-500">Auto-saved to list</span>
@@ -648,7 +664,7 @@ export const CowGroupRecords: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setSelectedDayDate(localDate())}
-                        className="text-[10px] font-semibold text-forest-700 hover:underline"
+                        className="text-[10px] font-semibold text-pooja-700 hover:underline"
                       >
                         Today
                       </button>
@@ -677,19 +693,19 @@ export const CowGroupRecords: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => { setEntrySession('evening'); setSessionPickerOpen(false); setEditingRecordKey(null); setQuantity(''); setBulkQuantities({}); }}
-                          className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition ${entrySession === 'evening' ? 'bg-indigo-100 text-indigo-900 ring-1 ring-indigo-300' : 'border border-ink-200 bg-white text-ink-600 hover:bg-indigo-50'}`}
+                          className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition ${entrySession === 'evening' ? 'bg-dairy-100 text-dairy-700 ring-1 ring-dairy-200' : 'border border-ink-200 bg-white text-ink-600 hover:bg-dairy-50'}`}
                         >
-                          <Moon className="h-4 w-4 text-indigo-600" /> Evening
+                          <Moon className="h-4 w-4 text-dairy-600" /> Evening
                         </button>
                       </div>
                     ) : (
                       <button
                         type="button"
                         onClick={() => setSessionPickerOpen(true)}
-                        className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition ${entrySession === 'morning' ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200' : 'bg-indigo-100 text-indigo-900 ring-1 ring-indigo-300 hover:bg-indigo-200'}`}
+                        className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition ${entrySession === 'morning' ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200' : 'bg-dairy-100 text-dairy-700 ring-1 ring-dairy-200 hover:bg-dairy-200'}`}
                         aria-label={`Selected ${entrySession}. Tap to change session.`}
                       >
-                        {entrySession === 'morning' ? <Sun className="h-4 w-4 text-amber-600" /> : <Moon className="h-4 w-4 text-indigo-600" />}
+                        {entrySession === 'morning' ? <Sun className="h-4 w-4 text-amber-600" /> : <Moon className="h-4 w-4 text-dairy-600" />}
                         <span>{entrySession === 'morning' ? 'Morning' : 'Evening'}</span>
                         <span className="text-xs font-medium opacity-70">· Tap to change</span>
                       </button>
@@ -723,10 +739,10 @@ export const CowGroupRecords: React.FC = () => {
                       const isOpen = !existing || isEditingThis;
                       const lockedForEdit = Boolean(editingRecordKey && !isEditingThis);
                       return (
-                        <label key={cow.id} className={`rounded-lg border p-2.5 ${isOpen ? 'border-ink-200 bg-white' : 'border-forest-100 bg-forest-50/70'}`}>
+                        <label key={cow.id} className={`rounded-lg border p-2.5 ${isOpen ? 'border-ink-200 bg-white' : 'border-pooja-100 bg-pooja-50/70'}`}>
                           <span className="mb-1.5 flex items-center justify-between text-xs font-bold text-ink-800">
                             {cow.name}
-                            {existing && !isEditingThis && <span className="text-[10px] font-semibold text-forest-700">Saved · {existing.quantity} L</span>}
+                            {existing && !isEditingThis && <span className="text-[10px] font-semibold text-pooja-700">Saved · {existing.quantity} L</span>}
                           </span>
                           <span className="relative block">
                             <input
@@ -758,7 +774,7 @@ export const CowGroupRecords: React.FC = () => {
                         className={`font-semibold ${
                           formMessage.includes('already') || formMessage.startsWith('Enter') || formMessage.startsWith('Select') || formMessage.includes('error')
                             ? 'text-red-600'
-                            : 'text-forest-800'
+                            : 'text-pooja-800'
                         }`}
                       >
                         {formMessage}
@@ -791,7 +807,7 @@ export const CowGroupRecords: React.FC = () => {
             <div className="flex flex-col gap-3 border-b border-ink-100 bg-ink-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Droplets className="h-4 w-4 text-forest-800" />
+                  <Droplets className="h-4 w-4 text-pooja-800" />
                   <h3 className="text-sm font-semibold tracking-tight text-ink-900 sm:text-base">
                     Daily Cow Collection (All Cows Together)
                   </h3>
@@ -816,7 +832,7 @@ export const CowGroupRecords: React.FC = () => {
                   type="date"
                   value={selectedDayDate}
                   onChange={e => { setSelectedDayDate(e.target.value); setEditingRecordKey(null); }}
-                  className="rounded-lg border border-ink-200 bg-white px-2.5 py-1 text-xs font-semibold text-ink-800 outline-none focus:border-forest-600 focus:ring-1 focus:ring-forest-600"
+                  className="rounded-lg border border-ink-200 bg-white px-2.5 py-1 text-xs font-semibold text-ink-800 outline-none focus:border-pooja-600 focus:ring-1 focus:ring-pooja-600"
                 />
 
                 <button
@@ -831,7 +847,7 @@ export const CowGroupRecords: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedDayDate(localDate())}
-                  className="rounded-lg border border-forest-600 bg-forest-50 px-2.5 py-1 text-xs font-semibold text-forest-800 hover:bg-forest-100 transition"
+                  className="rounded-lg border border-pooja-600 bg-pooja-50 px-2.5 py-1 text-xs font-semibold text-pooja-800 hover:bg-pooja-100 transition"
                 >
                   Today
                 </button>
@@ -840,8 +856,8 @@ export const CowGroupRecords: React.FC = () => {
 
             {/* Daily Summary Metric Cards */}
             <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:p-5">
-              <div className="rounded-lg border border-ink-100 bg-ink-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-amber-700">
+              <div className="rounded-lg border border-dairy-100 bg-dairy-50/60 p-3.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-dairy-700">
                   <Sparkles className="h-3.5 w-3.5" /> Daily Average per Cow
                 </span>
                 <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
@@ -850,18 +866,18 @@ export const CowGroupRecords: React.FC = () => {
                 <p className="mt-1 text-[11px] text-ink-500">Day total ÷ cows milked</p>
               </div>
 
-              <div className="rounded-lg bg-forest-800 p-3.5 text-white shadow-xs">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-forest-200">
-                  <Sparkles className="h-3.5 w-3.5 text-forest-300" /> Day Grand Total
+              <div className="rounded-lg border border-pooja-200 bg-pooja-50 p-3.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-pooja-700">
+                  <Sparkles className="h-3.5 w-3.5" /> Day Grand Total
                 </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-white sm:text-2xl">
+                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-pooja-900 sm:text-2xl">
                   {litres(dailyTotals.dayTotal)}
                 </p>
-                <p className="mt-1 text-[11px] text-forest-200">Morning + Evening sum</p>
+                <p className="mt-1 text-[11px] text-pooja-600">Morning + Evening sum</p>
               </div>
 
-              <div className="rounded-lg border border-ink-100 bg-ink-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-500">
+              <div className="rounded-lg border border-pooja-100 bg-pooja-50/60 p-3.5">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-pooja-700">
                   <Users className="h-3.5 w-3.5" /> Cows Milked
                 </span>
                 <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
@@ -880,7 +896,7 @@ export const CowGroupRecords: React.FC = () => {
                     <th>Cow / Group</th>
                     <th>Morning Milk (L)</th>
                     <th>Evening Milk (L)</th>
-                    <th className="font-bold text-forest-800">Day Total (L)</th>
+                    <th className="font-bold text-pooja-800">Day Total (L)</th>
                     <th>Status</th>
                     <th className="text-right">Quick Action</th>
                   </tr>
@@ -892,7 +908,7 @@ export const CowGroupRecords: React.FC = () => {
                         <td className="text-center font-mono text-ink-400">{index + 1}</td>
                         <td>
                           <div className="flex items-center gap-2">
-                            <span className="rounded-md bg-forest-100/70 px-2 py-0.5 font-bold text-forest-900 font-mono text-xs">
+                            <span className="rounded-md bg-pooja-100/70 px-2 py-0.5 font-bold text-pooja-900 font-mono text-xs">
                               {row.cow.name}
                             </span>
                           </div>
@@ -902,7 +918,7 @@ export const CowGroupRecords: React.FC = () => {
                         <td>
                           {row.morningQty !== null ? (
                             <div className="flex items-center gap-1.5">
-                              <button type="button" onClick={() => handleQuickAddSession(row.cow, 'morning', row.morningQty)} className="font-mono text-sm font-semibold text-ink-900 hover:text-forest-700" title="Edit morning record">
+                              <button type="button" onClick={() => handleQuickAddSession(row.cow, 'morning', row.morningQty)} className="font-mono text-sm font-semibold text-ink-900 hover:text-pooja-700" title="Edit morning record">
                                 {litres(row.morningQty)}
                               </button>
                               <button
@@ -929,7 +945,7 @@ export const CowGroupRecords: React.FC = () => {
                         <td>
                           {row.eveningQty !== null ? (
                             <div className="flex items-center gap-1.5">
-                              <button type="button" onClick={() => handleQuickAddSession(row.cow, 'evening', row.eveningQty)} className="font-mono text-sm font-semibold text-ink-900 hover:text-forest-700" title="Edit evening record">
+                              <button type="button" onClick={() => handleQuickAddSession(row.cow, 'evening', row.eveningQty)} className="font-mono text-sm font-semibold text-ink-900 hover:text-pooja-700" title="Edit evening record">
                                 {litres(row.eveningQty)}
                               </button>
                               <button
@@ -945,7 +961,7 @@ export const CowGroupRecords: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleQuickAddSession(row.cow, 'evening')}
-                              className="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                              className="inline-flex items-center gap-1 rounded bg-dairy-50 px-2 py-0.5 text-[11px] font-semibold text-dairy-700 hover:bg-dairy-100 transition"
                             >
                               <Plus className="h-3 w-3" /> Add PM
                             </button>
@@ -956,7 +972,7 @@ export const CowGroupRecords: React.FC = () => {
                         <td>
                           <span
                             className={`font-mono text-sm font-bold ${
-                              row.totalQty > 0 ? 'text-forest-800' : 'text-ink-300'
+                              row.totalQty > 0 ? 'text-pooja-800' : 'text-ink-300'
                             }`}
                           >
                             {row.totalQty > 0 ? litres(row.totalQty) : '—'}
@@ -966,7 +982,7 @@ export const CowGroupRecords: React.FC = () => {
                         {/* Status */}
                         <td>
                           {row.status === 'full' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-forest-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-forest-800">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-pooja-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-pooja-800">
                               <CheckCircle2 className="h-3 w-3" /> Both Milked
                             </span>
                           )}
@@ -976,7 +992,7 @@ export const CowGroupRecords: React.FC = () => {
                             </span>
                           )}
                           {row.status === 'evening_only' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-dairy-100 px-2 py-0.5 text-[10px] font-semibold text-dairy-700">
                               <Clock className="h-3 w-3" /> PM Only
                             </span>
                           )}
@@ -996,7 +1012,7 @@ export const CowGroupRecords: React.FC = () => {
                               setSelectedCow(row.cow.name);
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
-                            className="text-xs font-semibold text-forest-700 hover:text-forest-900 transition"
+                            className="text-xs font-semibold text-pooja-700 hover:text-pooja-900 transition"
                           >
                             Enter Milk
                           </button>
@@ -1023,10 +1039,10 @@ export const CowGroupRecords: React.FC = () => {
                       <td className="font-mono text-sm text-amber-900">
                         {litres(dailyTotals.morningTotal)}
                       </td>
-                      <td className="font-mono text-sm text-indigo-900">
+                      <td className="font-mono text-sm text-dairy-700">
                         {litres(dailyTotals.eveningTotal)}
                       </td>
-                      <td className="font-mono text-base text-forest-800 font-extrabold">
+                      <td className="font-mono text-base text-pooja-800 font-extrabold">
                         {litres(dailyTotals.dayTotal)}
                       </td>
                       <td colSpan={2} className="text-right text-[11px] font-normal text-ink-500">
@@ -1045,153 +1061,244 @@ export const CowGroupRecords: React.FC = () => {
       {/* TAB 2: COW COLLECTION HISTORY & TOTALS (Month Report & Historical Data)   */}
       {/* ========================================================================= */}
       {activeTab === 'history' && (
-        <div className="space-y-6">
-          {/* Controls & Lifetime Stats for Selected Cow */}
-          <div className="panel p-5">
-            <div className="flex flex-col gap-2 border-b border-ink-100 pb-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-400">
-                    Cow Lifetime Performance &amp; Revenue
-                  </p>
-                  <h3 className="text-base font-semibold tracking-tight text-ink-900">
-                    {selectedCow} collection and revenue
-                  </h3>
-                </div>
-                <div className="self-start sm:self-auto rounded-lg bg-ink-100 px-2.5 py-1 text-xs font-mono font-medium text-ink-700">
-                  Milk Avg Rate: <strong className="text-forest-800">₹{overallAvgRate.toFixed(2)} / L</strong>
-                </div>
+        <div className="space-y-5">
+          {/* All cows lifetime summary */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-ink-900">All Cows — Lifetime</h3>
+              <span className="shrink-0 rounded-full bg-ink-100 px-2.5 py-1 text-[11px] font-semibold text-ink-600">
+                Avg rate ₹{overallAvgRate.toFixed(2)}/L
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatCard
+                title="Avg milk / day"
+                value={allCowsLifetimeStats.dailyAverage.toFixed(1)}
+                unit="L"
+                subtitle="Per milking day"
+                icon={<Sparkles className="h-4 w-4" />}
+                tone="blue"
+              />
+              <StatCard
+                title="Total milk"
+                value={allCowsLifetimeStats.totalMilk.toFixed(1)}
+                unit="L"
+                subtitle="Lifetime combined"
+                icon={<Droplets className="h-4 w-4" />}
+                tone="green"
+              />
+              <StatCard
+                title="Total revenue"
+                value={allCowsLifetimeStats.revenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                subtitle={`@ ₹${overallAvgRate.toFixed(2)}/L`}
+                icon={<Coins className="h-4 w-4" />}
+                tone="orange"
+              />
+              <StatCard
+                title="Avg revenue / day"
+                value={(allCowsLifetimeStats.dailyAverage * overallAvgRate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                subtitle="Estimated daily earning"
+                icon={<TrendingUp className="h-4 w-4" />}
+                tone="amber"
+              />
+            </div>
+          </section>
+
+          {/* Cow selector */}
+          <div className="panel p-4">
+            <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-400">Select cow</p>
+            <div className="flex flex-wrap gap-1.5">
+              {cows.map(cow => {
+                const isSelected = selectedCow === cow.name;
+                return (
+                  <button
+                    key={cow.id}
+                    type="button"
+                    onClick={() => setSelectedCow(cow.name)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      isSelected
+                        ? 'bg-pooja-600 text-white shadow-xs'
+                        : 'border border-ink-200 bg-white text-ink-600 hover:bg-ink-50'
+                    }`}
+                  >
+                    {cow.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Selected cow lifetime stats */}
+          <section className="space-y-3">
+            <h3 className="text-sm font-bold text-ink-900">{selectedCow} — Lifetime</h3>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatCard
+                title="Avg milk / day"
+                value={cowLifetimeStats.avgDaily.toFixed(1)}
+                unit="L"
+                subtitle="Per milking day"
+                icon={<Sparkles className="h-4 w-4" />}
+                tone="amber"
+              />
+              <StatCard
+                title="Total milk"
+                value={cowLifetimeStats.grandTotal.toFixed(1)}
+                unit="L"
+                subtitle={`${cowLifetimeStats.milkingDaysCount} milking days${cowLifetimeStats.firstMilkingDate ? ` · since ${format(parseISO(cowLifetimeStats.firstMilkingDate), 'dd-MMM-yyyy')}` : ''}`}
+                icon={<Droplets className="h-4 w-4" />}
+                tone="green"
+              />
+              <StatCard
+                title="Total revenue"
+                value={cowRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                subtitle={`@ ₹${overallAvgRate.toFixed(2)}/L`}
+                icon={<Coins className="h-4 w-4" />}
+                tone="orange"
+              />
+              <StatCard
+                title="Avg revenue / day"
+                value={cowDailyRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                subtitle="Estimated daily earning"
+                icon={<TrendingUp className="h-4 w-4" />}
+                tone="blue"
+              />
+            </div>
+          </section>
+
+          {/* One selected cow's collection graph: lifetime by default, with any recorded month available. */}
+          <div className="panel mx-auto w-full max-w-5xl p-4 sm:p-5">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-ink-900">Milk Collection Trend</h3>
+                <p className="mt-1 text-xs text-ink-500">
+                  Cow {selectedCow} · {chartMonth === 'all' ? 'every saved milking date' : format(parseISO(`${chartMonth}-01`), 'MMMM yyyy')}
+                </p>
               </div>
-              <p className="text-xs text-ink-500">
-                Totals for {selectedCow} use the average rate across every saved month (₹{overallAvgRate.toFixed(2)}/L).
-              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink-600">
+                  Cow
+                  <select
+                    value={selectedCow}
+                    onChange={event => {
+                      setSelectedCow(event.target.value);
+                      setChartMonth('all');
+                    }}
+                    className="rounded-lg border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-pooja-600 focus:outline-none"
+                    aria-label="Choose cow for collection graph"
+                  >
+                    {cows.map(cow => <option key={cow.id} value={cow.name}>{cow.name}</option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink-600">
+                  Graph period
+                  <select
+                    value={chartMonth}
+                    onChange={event => setChartMonth(event.target.value)}
+                    className="rounded-lg border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-pooja-600 focus:outline-none"
+                    aria-label="Choose cow collection graph month"
+                  >
+                    <option value="all">All time</option>
+                    {chartMonths.map(value => (
+                      <option key={value} value={value}>{format(parseISO(`${value}-01`), 'MMMM yyyy')}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink-600">
+                  Graph type
+                  <select
+                    value={chartType}
+                    onChange={event => setChartType(event.target.value as 'line' | 'bar')}
+                    className="rounded-lg border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-800 focus:border-pooja-600 focus:outline-none"
+                    aria-label="Choose cow collection graph type"
+                  >
+                    <option value="line">Line graph</option>
+                    <option value="bar">Bar graph</option>
+                  </select>
+                </label>
+              </div>
             </div>
 
-            {/* Combined lifetime totals for every cow */}
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
-                  <Sparkles className="h-3.5 w-3.5" /> All Cows Daily Avg Milk
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
-                  {litres(allCowsLifetimeStats.dailyAverage)}<span className="text-xs font-normal text-ink-500">/day</span>
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-pooja-100 bg-pooja-50 px-4 py-3">
+                <p className="text-xs font-semibold text-pooja-700">Highest daily collection</p>
+                <p className="mt-1 text-lg font-bold text-pooja-900">
+                  {cowMilkExtremes.highest ? `${cowMilkExtremes.highest.milk.toFixed(1)} L` : '—'}
                 </p>
-                <p className="mt-1 text-[11px] text-amber-800">Average combined collection per day</p>
-              </div>
-              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
-                  <Users className="h-3.5 w-3.5" /> All Cows Total Milk
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">{litres(allCowsLifetimeStats.totalMilk)}</p>
-                <p className="mt-1 text-[11px] text-amber-800">Combined lifetime collection</p>
-              </div>
-
-
-
-              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
-                  <Coins className="h-3.5 w-3.5" /> All Cows Revenue
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
-                  ₹{allCowsLifetimeStats.revenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <p className="text-xs text-pooja-700">
+                  {cowMilkExtremes.highest ? format(parseISO(cowMilkExtremes.highest.date), 'dd MMM yyyy') : 'No records'}
                 </p>
-                <p className="mt-1 text-[11px] text-amber-800">Combined total @ ₹{overallAvgRate.toFixed(2)}/L</p>
               </div>
-
-              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-900">
-                  <TrendingUp className="h-3.5 w-3.5" /> All Cows Daily Avg Revenue
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
-                  ₹{(allCowsLifetimeStats.dailyAverage * overallAvgRate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  <span className="text-xs font-normal text-ink-500">/day</span>
+              <div className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3">
+                <p className="text-xs font-semibold text-amber-700">Lowest daily collection</p>
+                <p className="mt-1 text-lg font-bold text-amber-900">
+                  {cowMilkExtremes.lowest ? `${cowMilkExtremes.lowest.milk.toFixed(1)} L` : '—'}
                 </p>
-                <p className="mt-1 text-[11px] text-amber-800">Estimated daily combined earning</p>
+                <p className="text-xs text-amber-700">
+                  {cowMilkExtremes.lowest ? format(parseISO(cowMilkExtremes.lowest.date), 'dd MMM yyyy') : 'No records'}
+                </p>
+              </div>
+              <div className="rounded-lg border border-dairy-100 bg-dairy-50 px-4 py-3">
+                <p className="text-xs font-semibold text-dairy-700">Average daily collection</p>
+                <p className="mt-1 text-lg font-bold text-dairy-700">
+                  {cowMilkExtremes.average !== null ? `${cowMilkExtremes.average.toFixed(1)} L` : '—'}
+                </p>
+                <p className="text-xs text-dairy-700">Across {cowMilkChart.length} milking day{cowMilkChart.length === 1 ? '' : 's'}</p>
               </div>
             </div>
 
-            {/* Quick Cow Filter Buttons */}
-            <div className="mt-5 border-t border-ink-100 pt-4">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-400">
-                  Select Cow / Group
-                </span>
-                <span className="text-xs font-medium text-forest-800">
-                  Currently Viewing: <strong>{selectedCow}</strong>
-                </span>
+            {cowMilkChart.length === 0 ? (
+              <div className="flex h-64 items-center justify-center rounded-lg border border-dashed border-ink-200 text-center text-sm text-ink-400">
+                No cow collection records for this graph period.
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {cows.map(cow => {
-                  const isSelected = selectedCow === cow.name;
-                  return (
-                    <button
-                      key={cow.id}
-                      type="button"
-                      onClick={() => setSelectedCow(cow.name)}
-                      className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
-                        isSelected
-                          ? 'bg-forest-800 text-white shadow-xs'
-                          : 'border border-ink-200 bg-white text-ink-600 hover:bg-ink-50'
-                      }`}
-                    >
-                      {cow.name}
-                    </button>
-                  );
-                })}
+            ) : (
+              <div className="mx-auto h-[260px] w-full max-w-2xl">
+                <ResponsiveContainer width="100%" height="100%">
+                  {chartType === 'bar' ? (
+                    <BarChart data={cowMilkChart} margin={{ top: 10, right: 18, left: 0, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 10, fill: '#64748b' }}
+                      tickFormatter={value => format(parseISO(String(value)), 'dd MMM yy')}
+                      interval="preserveStartEnd"
+                      minTickGap={28}
+                    />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} width={48} />
+                    <Tooltip
+                      labelFormatter={value => format(parseISO(String(value)), 'dd MMM yyyy')}
+                      formatter={(value, name) => [`${Number(value).toFixed(1)} L`, String(name)]}
+                    />
+                      <Bar dataKey="milk" name={`Cow ${selectedCow}`} fill="#ea580c" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  ) : (
+                    <LineChart data={cowMilkChart} margin={{ top: 10, right: 18, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fontSize: 10, fill: '#64748b' }}
+                        tickFormatter={value => format(parseISO(String(value)), 'dd MMM yy')}
+                        interval="preserveStartEnd"
+                        minTickGap={28}
+                      />
+                      <YAxis tick={{ fontSize: 10, fill: '#64748b' }} width={48} />
+                      <Tooltip
+                        labelFormatter={value => format(parseISO(String(value)), 'dd MMM yyyy')}
+                        formatter={(value, name) => [`${Number(value).toFixed(1)} L`, String(name)]}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="milk"
+                        name={`Cow ${selectedCow}`}
+                        stroke="#ea580c"
+                        strokeWidth={2.5}
+                        dot={false}
+                        activeDot={{ r: 4 }}
+                      />
+                    </LineChart>
+                  )}
+                </ResponsiveContainer>
               </div>
-            </div>
-
-            {/* Selected cow lifetime KPI cards */}
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-lg border border-ink-100 bg-ink-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-700">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-600" /> {selectedCow} Daily Avg Milk
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">
-                  {litres(cowLifetimeStats.avgDaily)}
-                  <span className="text-xs font-normal text-ink-500">/day</span>
-                </p>
-                <p className="mt-1 text-[11px] text-ink-500">Average milk per milking day</p>
-              </div>
-
-              <div className="rounded-lg border border-ink-100 bg-ink-50/60 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-800">
-                  <Droplets className="h-3.5 w-3.5" /> {selectedCow} Total Milk
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-ink-900 sm:text-2xl">{litres(cowLifetimeStats.grandTotal)}</p>
-                <p className="mt-1 text-[11px] text-ink-500 truncate">
-                  {cowLifetimeStats.milkingDaysCount} days milking
-                  {cowLifetimeStats.firstMilkingDate
-                    ? ` · Since ${format(parseISO(cowLifetimeStats.firstMilkingDate), 'dd-MMM-yyyy')}`
-                    : ''}
-                </p>
-              </div>
-
-              <div className="rounded-lg bg-forest-800 p-3.5 text-white shadow-xs">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-200">
-                  <Coins className="h-3.5 w-3.5 text-forest-300" /> {selectedCow} Revenue
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-white sm:text-2xl">
-                  ₹{cowRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-                <p className="mt-1 text-[11px] text-forest-200 truncate">
-                  @ ₹{overallAvgRate.toFixed(2)}/L (Milk record avg rate)
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-forest-200 bg-forest-50/50 p-3.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-forest-800">
-                  <TrendingUp className="h-3.5 w-3.5" /> Daily Avg Revenue
-                </span>
-                <p className="mt-2 break-words font-mono text-xl font-bold leading-tight text-forest-900 sm:text-2xl">
-                  ₹{cowDailyRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  <span className="text-xs font-normal text-forest-700">/day</span>
-                </p>
-                <p className="mt-1 text-[11px] text-forest-700 truncate">
-                  Est. daily earning @ ₹{overallAvgRate.toFixed(2)}/L
-                </p>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Date-wise Detailed History Table (Month-wise) */}
@@ -1215,7 +1322,7 @@ export const CowGroupRecords: React.FC = () => {
                     value={month}
                     onChange={e => setMonth(e.target.value)}
                     aria-label="Filter cow records by month"
-                    className="rounded-lg border border-ink-200 bg-white py-1.5 pl-8 pr-3 text-xs font-semibold text-ink-800 outline-none focus:border-forest-600 focus:ring-1 focus:ring-forest-600"
+                    className="rounded-lg border border-ink-200 bg-white py-1.5 pl-8 pr-3 text-xs font-semibold text-ink-800 outline-none focus:border-pooja-600 focus:ring-1 focus:ring-pooja-600"
                   />
                 </div>
               </div>
@@ -1230,7 +1337,7 @@ export const CowGroupRecords: React.FC = () => {
                     {cows.map(cow => (
                       <th key={cow.id} className="whitespace-nowrap text-center">{cow.name} Total</th>
                     ))}
-                    <th className="whitespace-nowrap text-center font-bold text-forest-800">All Cows Total</th>
+                    <th className="whitespace-nowrap text-center font-bold text-pooja-800">All Cows Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1242,7 +1349,7 @@ export const CowGroupRecords: React.FC = () => {
                       {cows.map(cow => (
                         <td key={cow.id} className="text-center font-mono">{litres(day.groupTotals[cow.name])}</td>
                       ))}
-                      <td className="text-center font-mono font-bold text-forest-800">
+                      <td className="text-center font-mono font-bold text-pooja-800">
                         {litres(day.dayTotal)}
                       </td>
                     </tr>
@@ -1262,7 +1369,7 @@ export const CowGroupRecords: React.FC = () => {
                       {cows.map(cow => (
                         <td key={cow.id} className="text-center font-mono">{litres(monthTotals.groupTotals[cow.name])}</td>
                       ))}
-                      <td className="text-center font-mono font-extrabold text-forest-900">{litres(monthTotals.dayTotal)}</td>
+                      <td className="text-center font-mono font-extrabold text-pooja-900">{litres(monthTotals.dayTotal)}</td>
                     </tr>
                   </tfoot>
                 )}

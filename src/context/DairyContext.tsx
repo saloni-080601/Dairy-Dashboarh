@@ -16,6 +16,7 @@ import {
   DEFAULT_RATE_SETTINGS
 } from '../lib/calculations';
 import { format } from 'date-fns';
+import { generateSampleMilkEntries } from '../lib/mockData';
 
 interface DairyContextType {
   entries: MilkEntry[];
@@ -47,6 +48,11 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
 
   const refreshData = useCallback(async () => {
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1') {
+      setEntries(generateSampleMilkEntries());
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setSupabaseError(null);
 

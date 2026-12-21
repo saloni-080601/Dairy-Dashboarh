@@ -9,6 +9,10 @@ import {
   CalfRecordInput,
   CowBreedingRecord,
   CowBreedingInput,
+  CowBreedingAttempt,
+  CowBreedingAttemptInput,
+  CowHealthRecord,
+  CowHealthRecordInput,
 } from '../types/dairy';
 import { calculateSNF, calculateMilkRate, calculateAmount, DEFAULT_RATE_SETTINGS } from './calculations';
 import { DEFAULT_DEWORMING_INTERVAL_DAYS } from './calfData';
@@ -26,6 +30,17 @@ const STORAGE_KEY_CONFIG = 'dairyflow_supabase_config';
 const STORAGE_KEY_EXPENSES = 'dairyflow_expenses';
 const STORAGE_KEY_CALVES = 'dairyflow_calves';
 const STORAGE_KEY_BREEDING = 'dairyflow_cow_breeding';
+
+const normalizeCowName = (value: string): string => {
+  const normalized = value.trim().toUpperCase();
+  return /^SHEET-G(?:1|2|3|4|6|7|8)$/.test(normalized) ? normalized.slice('SHEET-'.length) : normalized;
+};
+
+async function getCowNameById(client: SupabaseClient): Promise<Map<string, string>> {
+  const { data, error } = await client.from('cows').select('id, name');
+  if (error) throw new Error(error.message);
+  return new Map((data ?? []).map(cow => [String(cow.id), normalizeCowName(String(cow.name))]));
+}
 
 export type MilkRateCharts = {
   cow: Record<number, Record<string, number>>;
@@ -201,11 +216,16 @@ export async function fetchCalves(): Promise<{ data: CalfRecord[]; isLocal: bool
 
   try {
     const migrationError = await migrateLocalCalves(client);
-    const { data, error } = await client.from('calves').select('*').order('dob', { ascending: false });
+    const [calvesResult, cowNames] = await Promise.all([
+      client.from('calves').select('*').order('dob', { ascending: false }),
+      getCowNameById(client),
+    ]);
+    const { data, error } = calvesResult;
     if (error) return { data: [], isLocal: false, error: error.message };
     return {
       data: (data ?? []).map(row => ({
         ...row,
+        mother_id: cowNames.get(String(row.mother_id)) ?? normalizeCowName(String(row.mother_id)),
         birth_weight: row.birth_weight == null ? undefined : Number(row.birth_weight),
         current_weight: row.current_weight == null ? undefined : Number(row.current_weight),
         milk_intake_liters: row.milk_intake_liters == null ? undefined : Number(row.milk_intake_liters),
@@ -330,9 +350,20 @@ export async function fetchBreedingRecords(): Promise<{ data: CowBreedingRecord[
 
   try {
     const migrationError = await migrateLocalBreedingRecords(client);
-    const { data, error } = await client.from('cow_breeding').select('*').order('last_calving_date', { ascending: false });
+    const [breedingResult, cowNames] = await Promise.all([
+      client.from('cow_breeding').select('*').order('last_calving_date', { ascending: false }),
+      getCowNameById(client),
+    ]);
+    const { data, error } = breedingResult;
     if (error) return { data: [], isLocal: false, error: error.message };
-    return { data: (data ?? []) as CowBreedingRecord[], isLocal: false, error: migrationError };
+    return {
+      data: (data ?? []).map(row => ({
+        ...row,
+        cow_id: cowNames.get(String(row.cow_id)) ?? normalizeCowName(String(row.cow_id)),
+      })) as CowBreedingRecord[],
+      isLocal: false,
+      error: migrationError,
+    };
   } catch (err) {
     return { data: [], isLocal: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -364,15 +395,107 @@ export async function saveBreedingRecord(
   if (!client) return { success: false, error: 'Supabase is not configured. Mother/breeding data was not saved.' };
 
   try {
-    const { data: existing, error: lookupError } = await client.from('cow_breeding')
-      .select('id').eq('cow_id', record.cow_id).maybeSingle();
-    if (lookupError) return { success: false, error: lookupError.message };
+    // Look the row up by id first, then by cow_id. Use limit(1) instead of
+    // maybeSingle so legacy duplicate rows cannot break the update.
+    const runLookup = (column: 'id' | 'cow_id', value: string) =>
+      client.from('cow_breeding').select('id, cow_id').eq(column, value)
+        .order('updated_at', { ascending: false })
+        .limit(1);
+
+    // Look the row up by id first, then by cow_id. Use limit(1) instead of
+    // maybeSingle so legacy duplicate rows cannot break the update.
+    let matches: { id: string; cow_id: string }[] | null = null;
+    if (input.id) {
+      const byId = await runLookup('id', input.id);
+      if (byId.error) return { success: false, error: byId.error.message };
+      matches = byId.data;
+      // If the id did not match (stale/duplicate data), fall back to cow_id.
+      if (!matches?.length) {
+        const byCow = await runLookup('cow_id', record.cow_id);
+        if (byCow.error) return { success: false, error: byCow.error.message };
+        matches = byCow.data;
+      }
+    } else {
+      const byCow = await runLookup('cow_id', record.cow_id);
+      if (byCow.error) return { success: false, error: byCow.error.message };
+      matches = byCow.data;
+    }
+    const existing = matches?.[0];
 
     const result = existing
-      ? await client.from('cow_breeding').update(record).eq('id', existing.id).select('*').single()
+      ? await client.from('cow_breeding')
+          .update({ ...record, id: existing.id, cow_id: existing.cow_id })
+          .eq('id', existing.id)
+          .select('*')
+          .single()
       : await client.from('cow_breeding').insert({ ...record, created_at: now }).select('*').single();
     if (result.error) return { success: false, error: result.error.message };
     return { success: true, data: result.data as CowBreedingRecord };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function fetchBreedingAttempts(): Promise<{ data: CowBreedingAttempt[]; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { data: [], error: 'Supabase is not configured.' };
+
+  try {
+    const [attemptsResult, cowNames] = await Promise.all([
+      client.from('cow_breeding_attempts').select('*').order('created_at', { ascending: false }),
+      getCowNameById(client),
+    ]);
+    const { data, error } = attemptsResult;
+    if (error) return { data: [], error: error.message };
+    return {
+      data: (data ?? []).map(row => ({
+        ...row,
+        cow_id: cowNames.get(String(row.cow_id)) ?? normalizeCowName(String(row.cow_id)),
+      })) as CowBreedingAttempt[],
+    };
+  } catch (err) {
+    return { data: [], error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function saveBreedingAttempt(
+  input: CowBreedingAttemptInput
+): Promise<{ success: boolean; data?: CowBreedingAttempt; error?: string }> {
+  const now = new Date().toISOString();
+  const record: CowBreedingAttempt = {
+    id: input.id || `attempt-${input.cow_id}-${Date.now()}`,
+    cow_id: input.cow_id,
+    heat_date: input.heat_date,
+    ai_date: input.ai_date,
+    sire_code: input.sire_code,
+    technician: input.technician,
+    result: input.result,
+    notes: input.notes,
+    updated_at: now,
+  };
+
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Breeding attempt was not saved.' };
+
+  try {
+    const result = input.id
+      ? await client.from('cow_breeding_attempts').update(record).eq('id', input.id).select('*').single()
+      : await client.from('cow_breeding_attempts').insert({ ...record, created_at: now }).select('*').single();
+    if (result.error) return { success: false, error: result.error.message };
+    return { success: true, data: result.data as CowBreedingAttempt };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function deleteBreedingAttempt(id: string): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured. Breeding attempt was not deleted.' };
+
+  try {
+    const { error } = await client.from('cow_breeding_attempts').delete().eq('id', id);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -384,6 +507,72 @@ export async function deleteBreedingRecord(id: string): Promise<{ success: boole
 
   try {
     const { error } = await client.from('cow_breeding').delete().eq('id', id);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function fetchCowHealthRecords(): Promise<{ data: CowHealthRecord[]; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { data: [], error: 'Supabase is not configured.' };
+
+  try {
+    const [recordsResult, cowNames] = await Promise.all([
+      client.from('cow_health_records').select('*').order('event_date', { ascending: false }),
+      getCowNameById(client),
+    ]);
+    if (recordsResult.error) return { data: [], error: recordsResult.error.message };
+    return {
+      data: (recordsResult.data ?? []).map(row => ({
+        ...row,
+        cow_id: cowNames.get(String(row.cow_id)) ?? normalizeCowName(String(row.cow_id)),
+      })) as CowHealthRecord[],
+    };
+  } catch (err) {
+    return { data: [], error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function saveCowHealthRecord(
+  input: CowHealthRecordInput
+): Promise<{ success: boolean; data?: CowHealthRecord; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured.' };
+
+  const now = new Date().toISOString();
+  const record: CowHealthRecord = {
+    id: input.id || `health-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    cow_id: input.cow_id,
+    event_date: input.event_date,
+    record_type: input.record_type,
+    condition: input.condition,
+    vaccine_name: input.vaccine_name,
+    medicine: input.medicine,
+    dosage: input.dosage,
+    provider: input.provider,
+    notes: input.notes,
+    updated_at: now,
+  };
+
+  try {
+    const result = input.id
+      ? await client.from('cow_health_records').update(record).eq('id', input.id).select('*').single()
+      : await client.from('cow_health_records').insert({ ...record, created_at: now }).select('*').single();
+    if (result.error) return { success: false, error: result.error.message };
+    return { success: true, data: result.data as CowHealthRecord };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function deleteCowHealthRecord(id: string): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured.' };
+
+  try {
+    const { error } = await client.from('cow_health_records').delete().eq('id', id);
     if (error) return { success: false, error: error.message };
     return { success: true };
   } catch (err) {
@@ -414,22 +603,25 @@ export async function fetchHerdCows(): Promise<{ data: string[]; error?: string 
     const { data: rows, error } = await client.from('cows').select('id, name').order('name');
     if (error) return { data: [], error: error.message };
 
-    const ids = new Set((rows ?? []).map(row => String(row.id)));
-    const names = new Set((rows ?? []).map(row => String(row.name).trim().toLowerCase()));
+    const ids = new Set((rows ?? []).map(row => normalizeCowName(String(row.id))));
+    const names = new Set((rows ?? []).map(row => normalizeCowName(String(row.name))));
+    const normalizedNames = new Set(Array.from(names, name => name.toLowerCase()));
     for (const id of localCows) {
-      if (ids.has(id) || names.has(id.toLowerCase())) continue;
-      const { error: insertError } = await client.from('cows').insert({ id, name: id });
-      if (insertError) return { data: Array.from(ids), error: `Could not migrate mother ${id}: ${insertError.message}` };
-      ids.add(id);
-      names.add(id.toLowerCase());
+      const normalizedId = normalizeCowName(id);
+      if (ids.has(normalizedId) || normalizedNames.has(normalizedId.toLowerCase())) continue;
+      const { error: insertError } = await client.from('cows').insert({ id: normalizedId, name: normalizedId });
+      if (insertError) return { data: Array.from(names), error: `Could not migrate mother ${id}: ${insertError.message}` };
+      ids.add(normalizedId);
+      names.add(normalizedId);
+      normalizedNames.add(normalizedId.toLowerCase());
     }
 
     try {
       if (localStorage.getItem(STORAGE_KEY_HERD_COWS)) localStorage.removeItem(STORAGE_KEY_HERD_COWS);
     } catch {
-      return { data: Array.from(ids), error: 'Mother records were copied to Supabase, but the old browser copy could not be removed.' };
+      return { data: Array.from(names), error: 'Mother records were copied to Supabase, but the old browser copy could not be removed.' };
     }
-    return { data: Array.from(ids) };
+    return { data: Array.from(names) };
   } catch (err) {
     return { data: [], error: err instanceof Error ? err.message : String(err) };
   }
@@ -437,19 +629,19 @@ export async function fetchHerdCows(): Promise<{ data: string[]; error?: string 
 
 // Adds a cow to the shared herd registry (ignores an existing ID).
 export async function addHerdCow(cowId: string): Promise<{ success: boolean; id?: string; error?: string }> {
-  const id = cowId.trim();
+  const id = normalizeCowName(cowId);
   if (!id) return { success: false, error: 'Enter a cow name or tag.' };
   const client = getSupabaseClient();
   if (!client) return { success: false, error: 'Supabase is not configured.' };
 
   try {
-    const byId = await client.from('cows').select('id').eq('id', id).maybeSingle();
-    if (byId.error) return { success: false, error: byId.error.message };
-    if (byId.data) return { success: true, id: String(byId.data.id) };
-
-    const byName = await client.from('cows').select('id').eq('name', id).maybeSingle();
-    if (byName.error) return { success: false, error: byName.error.message };
-    if (byName.data) return { success: true, id: String(byName.data.id) };
+    const { data: rows, error: lookupError } = await client.from('cows').select('id, name');
+    if (lookupError) return { success: false, error: lookupError.message };
+    const existing = (rows ?? []).find(cow =>
+      normalizeCowName(String(cow.id)).toLowerCase() === id.toLowerCase() ||
+      normalizeCowName(String(cow.name)).toLowerCase() === id.toLowerCase()
+    );
+    if (existing) return { success: true, id: normalizeCowName(String(existing.name)) };
 
     const { data, error } = await client.from('cows').insert({ id, name: id }).select('id').single();
     if (error) return { success: false, error: error.message };
@@ -491,11 +683,19 @@ export async function createCowProfile(name: string): Promise<{ cow?: CowProfile
   const client = getSupabaseClient();
   if (!client) return { error: 'Supabase connection is required to add a cow.' };
   try {
-    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `cow-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const normalizedName = normalizeCowName(name);
+    const { data: cows, error: lookupError } = await client.from('cows').select('id, name');
+    if (lookupError) return { error: lookupError.message };
+    const existing = (cows ?? []).find(cow =>
+      normalizeCowName(String(cow.name)).toLowerCase() === normalizedName.toLowerCase() ||
+      normalizeCowName(String(cow.id)).toLowerCase() === normalizedName.toLowerCase()
+    );
+    if (existing) return { cow: { id: String(existing.id), name: normalizedName } };
+
+    // Cow IDs share the normalized name so the Cow Sheet and Calf Tracker use one ID.
+    const id = normalizedName;
     const { data, error } = await client.from('cows')
-      .insert({ id, name: name.trim() })
+      .insert({ id, name: normalizedName })
       .select('id, name')
       .single();
     if (error) return { error: error.message };
@@ -699,7 +899,7 @@ export async function saveMilkEntry(
     quantity: input.quantity,
     rate_per_liter,
     amount,
-    milk_type: input.milk_type === 'auto' || !input.milk_type ? (input.fat >= 6.5 ? 'buffalo' : 'cow') : input.milk_type,
+    milk_type: input.milk_type === 'buffalo' ? 'buffalo' : 'cow',
     notes: input.notes || '',
     batch_label: input.batch_label || '',
     created_at: new Date().toISOString(),

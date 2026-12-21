@@ -24,45 +24,47 @@ export const Header: React.FC<HeaderProps> = ({
   } = useDairy();
 
   return (
-    <header className="sticky top-0 z-30 border-b border-ink-200/80 bg-white/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-3 py-3 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 bg-white shadow-[0_1px_0_rgba(22,21,18,0.08)]">
+      <div className="h-1 bg-pooja-600" />
+      <div className="mx-auto flex w-full max-w-[480px] items-center justify-between gap-3 px-4 py-2.5 sm:px-5 lg:max-w-[1440px] lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-forest-800 text-white">
-            <Milk className="h-4.5 w-4.5 h-4 w-4" strokeWidth={2.2} />
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-pooja-600 text-white">
+            <Milk className="h-5 w-5" strokeWidth={2.2} />
           </div>
           <div className="min-w-0">
-            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink-900">DairyFlow</h1>
+            <h1 className="truncate text-base font-semibold leading-tight tracking-tight text-ink-900">
+              {rateSettings.dairy_name || 'DairyFlow'}
+            </h1>
             <p className="truncate text-xs text-ink-500">
-              {rateSettings.dairy_name || 'Milk desk'}
-              {rateSettings.center_code ? ` · ${rateSettings.center_code}` : ''}
+              {rateSettings.center_code ? `Center ${rateSettings.center_code}` : 'Today’s milk desk'}
             </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
           <span className="hidden max-w-36 truncate text-xs text-ink-500 md:block" title={userEmail}>{userEmail}</span>
-          <button onClick={onLogout} className="rounded-lg border border-ink-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-700 hover:bg-ink-50 sm:px-3" title="Logout">
+          <button onClick={onLogout} className="hidden rounded-xl border border-ink-200 bg-white px-3 py-2 text-xs font-semibold text-ink-700 hover:bg-ink-50 sm:inline-flex" title="Logout">
             Log out
           </button>
 
           {isAdmin && (
             <button
               onClick={onOpenBill}
-              className="btn-primary py-1.5 text-xs"
+              className="btn-primary min-h-10 px-3 py-2 text-xs"
               title="Generate 10-day bill"
             >
               <Printer className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Bill</span>
+              <span className="hidden sm:inline">10-Day Bill</span>
             </button>
           )}
 
           <button
             onClick={() => refreshData()}
             disabled={isLoading}
-            className="rounded-lg border border-ink-200 bg-white p-2 text-ink-500 hover:bg-ink-50 hover:text-ink-900"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-ink-200 bg-white text-ink-500 hover:bg-ink-50 hover:text-ink-900"
             title="Refresh data"
           >
-            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin text-forest-700' : ''}`} />
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin text-pooja-700' : ''}`} />
           </button>
         </div>
       </div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { format, parseISO, addDays } from 'date-fns';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useDairy } from '../context/DairyContext';
+import type { ChartMetric } from './MetricChartSheet';
 
 const formatRupees = (amount: number) =>
   `₹${amount.toLocaleString('en-IN', {
@@ -17,7 +18,7 @@ const formatDate = (date: string) =>
     year: 'numeric',
   }).format(new Date(`${date}T00:00:00`));
 
-export const DailySummaryCard: React.FC = () => {
+export const DailySummaryCard: React.FC<{ onOpenChart?: (metric: ChartMetric) => void }> = ({ onOpenChart }) => {
   const { selectedDate, setSelectedDate, selectedDayRecord } = useDairy();
 
   const shiftDay = (days: number) => {
@@ -77,53 +78,87 @@ export const DailySummaryCard: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <div className="panel">
-        <div className="flex flex-col gap-4 border-b border-ink-100 px-5 py-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Selected day</p>
-            <div className="mt-1 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => shiftDay(-1)}
-                aria-label="Previous day"
-                className="rounded-lg border border-ink-200 p-2 text-ink-600 transition hover:bg-ink-100"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(event) => setSelectedDate(event.target.value)}
-                className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-semibold text-ink-900 focus:border-forest-600 focus:outline-none"
-                aria-label="Select day"
-              />
-              <button
-                type="button"
-                onClick={() => shiftDay(1)}
-                aria-label="Next day"
-                className="rounded-lg border border-ink-200 p-2 text-ink-600 transition hover:bg-ink-100"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-ink-400">{formatDate(selectedDate)}</p>
-          </div>
-          <div className="grid grid-cols-3 gap-4 sm:gap-8">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Milk</p>
-              <p className="mt-1 font-mono text-xl font-semibold text-ink-900">{day.qty} L</p>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Money</p>
-              <p className="mt-1 font-mono text-xl font-semibold text-ink-900">{formatRupees(day.amount)}</p>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400">Price</p>
-              <p className="mt-1 font-mono text-xl font-semibold text-ink-900">{day.rate > 0 ? `₹${day.rate.toFixed(2)}` : '—'}</p>
-            </div>
+      <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-pooja-600 to-[#c2410c] text-white shadow-panel">
+        <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-4">
+          <p className="text-sm font-semibold text-white/90">Today’s collection</p>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => shiftDay(-1)}
+              aria-label="Previous day"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(event) => setSelectedDate(event.target.value)}
+              className="h-9 rounded-full bg-white/15 px-2 text-xs font-semibold text-white [color-scheme:dark] focus:outline-none"
+              aria-label="Select day"
+            />
+            <button
+              type="button"
+              onClick={() => shiftDay(1)}
+              aria-label="Next day"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
         </div>
+        <p className="px-4 text-xs text-white/75">{formatDate(selectedDate)}</p>
 
+        <button
+          type="button"
+          onClick={() => onOpenChart?.('money')}
+          className="mt-3 w-full px-4 text-left active:bg-white/10"
+        >
+          <p className="font-mono text-[34px] font-semibold leading-none tracking-tight">{formatRupees(day.amount)}</p>
+          <p className="mt-1 text-xs font-medium text-white/80">Tap money for the graph</p>
+        </button>
+
+        <div className="mt-4 grid grid-cols-2 gap-2 px-3 pb-3">
+          <button
+            type="button"
+            onClick={() => onOpenChart?.('milk')}
+            className="rounded-2xl bg-white/15 px-3 py-3 text-left active:bg-white/25"
+          >
+            <p className="text-xs font-medium text-white/75">Milk</p>
+            <p className="mt-1 font-mono text-xl font-semibold">{day.qty} L</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenChart?.('rate')}
+            className="rounded-2xl bg-white/15 px-3 py-3 text-left active:bg-white/25"
+          >
+            <p className="text-xs font-medium text-white/75">Price / litre</p>
+            <p className="mt-1 font-mono text-xl font-semibold">{day.rate > 0 ? `₹${day.rate.toFixed(2)}` : '—'}</p>
+          </button>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-2 gap-3">
+        {[
+          { name: 'Morning', tone: 'bg-morning-light', stats: morning, share: morningPercent },
+          { name: 'Evening', tone: 'bg-evening-light', stats: evening, share: eveningPercent },
+        ].map((session) => (
+          <button
+            key={session.name}
+            type="button"
+            onClick={() => onOpenChart?.('milk')}
+            className={`rounded-2xl p-3.5 text-left shadow-panel ${session.tone}`}
+          >
+            <p className="text-xs font-semibold text-ink-600">{session.name}</p>
+            <p className="mt-1 font-mono text-2xl font-semibold text-ink-900">{session.stats.qty} L</p>
+            <p className="text-sm font-medium text-ink-700">{formatRupees(session.stats.amount)}</p>
+            <p className="mt-2 text-xs text-ink-500">Fat {session.stats.fat || 0}% · CLR {session.stats.clr || 0}</p>
+            {day.qty > 0 && <p className="mt-1 text-[11px] font-semibold text-ink-400">{session.share}% of the day</p>}
+          </button>
+        ))}
+      </div>
+
+      <div className="panel hidden sm:block">
         <div className="overflow-x-auto">
           <table className="data-table min-w-[520px]">
             <thead>
@@ -155,7 +190,7 @@ export const DailySummaryCard: React.FC = () => {
             </div>
             <div className="flex h-2 overflow-hidden rounded-full bg-ink-100">
               <div style={{ width: `${morningPercent}%` }} className="bg-ink-400" />
-              <div style={{ width: `${eveningPercent}%` }} className="bg-forest-700" />
+              <div style={{ width: `${eveningPercent}%` }} className="bg-pooja-700" />
             </div>
           </div>
         )}
@@ -169,7 +204,27 @@ export const DailySummaryCard: React.FC = () => {
         {allEntries.length === 0 ? (
           <p className="px-5 py-8 text-center text-sm text-ink-400">No milk recorded for this day yet.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="divide-y divide-ink-100 sm:hidden">
+            {allEntries.map((entry, index) => (
+              <li key={entry.id || index} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <p className="text-sm font-semibold text-ink-900">
+                    {entry.session === 'morning' ? 'Morning' : 'Evening'}
+                    {entry.batch_label ? ` · ${entry.batch_label}` : ''}
+                  </p>
+                  <p className="text-xs text-ink-500">
+                    {entry.milk_type === 'buffalo' ? 'Buffalo' : 'Cow'} · Fat {entry.fat}% · CLR {entry.clr}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="font-mono text-sm font-semibold text-ink-900">{entry.quantity} L</p>
+                  <p className="font-mono text-xs text-ink-500">{formatRupees(entry.amount)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="data-table min-w-[720px]">
               <thead>
                 <tr>
@@ -213,6 +268,7 @@ export const DailySummaryCard: React.FC = () => {
               </tfoot>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>
