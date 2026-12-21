@@ -1,4 +1,4 @@
-+-- Dairy rate chart revision effective 2026-12-21 (Bhopal Cooperative Milk Union).
+-- Dairy rate chart revision effective 2026-12-21 (Bhopal Cooperative Milk Union).
 -- Run in the Supabase SQL Editor. Updates existing matching rates and inserts missing entries.
 BEGIN;
 

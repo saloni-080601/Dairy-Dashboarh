@@ -101,7 +101,7 @@ const SECTION_PATHS: Record<string, string> = {
   records: '/records',
   expenses: '/expenses',
 };
-const ENTRY_SECTIONS = new Set(['overview', 'daily-entry', 'cow-groups']);
+const ENTRY_SECTIONS = new Set(['daily-entry', 'cow-groups']);
 
 function getSectionFromPath(pathname: string): string {
   if (pathname === '/overview') return 'overview';
@@ -438,7 +438,7 @@ const DashboardContent: React.FC = () => {
   };
 
   const bottomTabs = [
-    { id: 'overview', label: 'Home', icon: Home },
+    ...(isAdmin ? [{ id: 'overview', label: 'Home', icon: Home }] : []),
     { id: 'daily-entry', label: 'Milk Entry', icon: Droplets },
     { id: 'cow-groups', label: 'Cows', icon: Users },
     ...(isAdmin ? [
@@ -547,7 +547,7 @@ const DashboardContent: React.FC = () => {
               />
             )}
 
-            {currentSection === 'cow-groups' && <CowGroupRecords />}
+            {currentSection === 'cow-groups' && <CowGroupRecords isAdmin={isAdmin} />}
 
             {currentSection === 'calves' && <CalfManager view="calves" />}
 

@@ -21,10 +21,13 @@ import {
   DEFAULT_COW_RATE_CHART,
   DEFAULT_BUFFALO_RATE_CHART,
   getStoredCowChart,
-  getStoredBuffaloChart
+  getStoredBuffaloChart,
+  saveStoredCowChart,
+  saveStoredBuffaloChart
 } from './rateChartData';
 
 const STORAGE_KEY_ENTRIES = 'dairyflow_milk_entries';
+const STORAGE_KEY_PENDING_ENTRIES = 'dairyflow_pending_milk_entries';
 const STORAGE_KEY_SETTINGS = 'dairyflow_rate_settings';
 const STORAGE_KEY_CONFIG = 'dairyflow_supabase_config';
 const STORAGE_KEY_EXPENSES = 'dairyflow_expenses';
@@ -744,6 +747,9 @@ export async function fetchRateCharts(): Promise<{ charts: MilkRateCharts; error
     charts[milkType][Number(row.clr)] ||= {};
     charts[milkType][Number(row.clr)][Number(row.fat).toFixed(1)] = Number(row.rate);
   }
+  // Daily entry reads from local storage; keep it aligned with the shared chart.
+  saveStoredCowChart(charts.cow);
+  saveStoredBuffaloChart(charts.buffalo);
   return { charts };
 }
 
@@ -867,7 +873,9 @@ export async function fetchMilkEntries(): Promise<{ data: MilkEntry[]; isLocal: 
         return { data: getLocalEntries(), isLocal: true, error: error.message };
       }
 
-      return { data: (data as MilkEntry[]) || [], isLocal: false };
+      const pending = getPendingEntries();
+      const pendingIds = new Set(pending.map(entry => entry.id));
+      return { data: [...pending, ...((data as MilkEntry[]) || []).filter(entry => !pendingIds.has(entry.id))], isLocal: pending.length > 0 };
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
       console.warn('Supabase error, using local fallback:', errMsg);
@@ -890,7 +898,7 @@ export async function saveMilkEntry(
   const amount = calculateAmount(input.quantity, rate_per_liter);
 
   const entryPayload: Omit<MilkEntry, 'id'> & { id?: string } = {
-    ...(input.id ? { id: input.id } : {}),
+    id: input.id || createMilkEntryId(),
     entry_date: input.entry_date,
     session: input.session,
     fat: input.fat,
@@ -920,25 +928,27 @@ export async function saveMilkEntry(
           .single();
 
         if (!error && data) {
+          removePendingEntry(String(data.id));
           return { success: true, entry: data as MilkEntry, isLocal: false };
         }
       } else {
-        // Insert new batch dispatch
-        const { id, ...insertPayload } = entryPayload;
-        let { data, error } = await client
+        // A stable id makes retrying an interrupted request safe.
+        const { data, error } = await client
           .from('milk_entries')
-          .insert([insertPayload])
+          .upsert([entryPayload], { onConflict: 'id' })
           .select()
           .single();
 
         // If insert failed due to column missing or legacy unique constraint, try local or fallback
         if (!error && data) {
+          removePendingEntry(String(data.id));
           return { success: true, entry: data as MilkEntry, isLocal: false };
         }
 
         if (error) {
           console.warn('Supabase insert failed, saving locally:', error.message);
           const local = saveLocalEntry(entryPayload);
+          markPendingEntry(local);
           return { success: true, entry: local, isLocal: true, error: error.message };
         }
       }
@@ -946,11 +956,13 @@ export async function saveMilkEntry(
       const errMsg = err instanceof Error ? err.message : String(err);
       console.warn('Supabase exception, saving locally:', errMsg);
       const local = saveLocalEntry(entryPayload);
+      markPendingEntry(local);
       return { success: true, entry: local, isLocal: true, error: errMsg };
     }
   }
 
   const local = saveLocalEntry(entryPayload);
+  markPendingEntry(local);
   return { success: true, entry: local, isLocal: true };
 }
 
@@ -1063,7 +1075,7 @@ function saveLocalEntry(entry: Omit<MilkEntry, 'id'> & { id?: string }): MilkEnt
 
   const newEntry: MilkEntry = {
     ...entry,
-    id: entry.id || `entry-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    id: entry.id || createMilkEntryId(),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -1071,6 +1083,14 @@ function saveLocalEntry(entry: Omit<MilkEntry, 'id'> & { id?: string }): MilkEnt
   entries.unshift(newEntry);
   localStorage.setItem(STORAGE_KEY_ENTRIES, JSON.stringify(entries));
   return newEntry;
+}
+
+function createMilkEntryId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, char => {
+    const random = Math.random() * 16 | 0;
+    return (char === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+  });
 }
 
 function deleteLocalEntry(id: string): void {
@@ -1104,7 +1124,7 @@ export async function syncLocalToSupabase(): Promise<{ syncedCount: number; erro
     return { syncedCount: 0, error: 'Supabase client is not connected' };
   }
 
-  const localEntries = getLocalEntries();
+  const localEntries = getPendingEntries();
   if (localEntries.length === 0) {
     return { syncedCount: 0 };
   }
@@ -1112,6 +1132,7 @@ export async function syncLocalToSupabase(): Promise<{ syncedCount: number; erro
   try {
     // Format records for insertion
     const payloads = localEntries.map(e => ({
+      id: e.id,
       entry_date: e.entry_date,
       session: e.session,
       fat: e.fat,
@@ -1120,20 +1141,51 @@ export async function syncLocalToSupabase(): Promise<{ syncedCount: number; erro
       quantity: e.quantity,
       rate_per_liter: e.rate_per_liter,
       amount: e.amount,
-      notes: e.notes || ''
+      notes: e.notes || '',
+      batch_label: e.batch_label || '',
+      milk_type: e.milk_type || 'cow',
+      created_at: e.created_at,
+      updated_at: e.updated_at
     }));
 
     const { error } = await client
       .from('milk_entries')
-      .upsert(payloads, { onConflict: 'entry_date,session' });
+      .upsert(payloads, { onConflict: 'id' });
 
     if (error) {
       return { syncedCount: 0, error: error.message };
     }
 
+    const syncedIds = new Set(localEntries.map(entry => entry.id));
+    savePendingEntries(getPendingEntries().filter(entry => !syncedIds.has(entry.id)));
     return { syncedCount: payloads.length };
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
     return { syncedCount: 0, error: errMsg };
   }
+}
+
+function getPendingEntries(): MilkEntry[] {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY_PENDING_ENTRIES);
+    return stored ? JSON.parse(stored) as MilkEntry[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePendingEntries(entries: MilkEntry[]): void {
+  localStorage.setItem(STORAGE_KEY_PENDING_ENTRIES, JSON.stringify(entries));
+}
+
+function markPendingEntry(entry: MilkEntry): void {
+  const pending = getPendingEntries();
+  const index = pending.findIndex(item => item.id === entry.id);
+  if (index >= 0) pending[index] = entry;
+  else pending.push(entry);
+  savePendingEntries(pending);
+}
+
+function removePendingEntry(id: string): void {
+  savePendingEntries(getPendingEntries().filter(entry => entry.id !== id));
 }
