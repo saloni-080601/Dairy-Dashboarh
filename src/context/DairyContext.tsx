@@ -5,6 +5,7 @@ import {
   saveMilkEntry,
   deleteMilkEntry,
   fetchRateSettings,
+  fetchRateCharts,
   saveRateSettings,
   isSupabaseConfigured,
   syncLocalToSupabase
@@ -60,9 +61,13 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsSupabaseConnected(configured);
 
     try {
+      if (configured && navigator.onLine) {
+        await syncLocalToSupabase();
+      }
       const [entriesRes, settingsRes] = await Promise.all([
         fetchMilkEntries(),
-        fetchRateSettings()
+        fetchRateSettings(),
+        fetchRateCharts()
       ]);
 
       setEntries(entriesRes.data);
@@ -81,6 +86,16 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     refreshData();
+  }, [refreshData]);
+
+  useEffect(() => {
+    const syncWhenOnline = async () => {
+      if (!isSupabaseConfigured()) return;
+      const result = await syncLocalToSupabase();
+      if (!result.error && result.syncedCount > 0) await refreshData();
+    };
+    window.addEventListener('online', syncWhenOnline);
+    return () => window.removeEventListener('online', syncWhenOnline);
   }, [refreshData]);
 
   // Group entries by date

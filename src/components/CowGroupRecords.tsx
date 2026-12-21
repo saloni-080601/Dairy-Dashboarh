@@ -77,7 +77,7 @@ function removeSeededCowSheetData() {
   }
 }
 
-export const CowGroupRecords: React.FC = () => {
+export const CowGroupRecords: React.FC<{ isAdmin?: boolean }> = ({ isAdmin = false }) => {
   const { dailyRecords, rateSettings } = useDairy();
   const [activeTab, setActiveTab] = useState<'daily' | 'history'>('daily');
 
@@ -568,18 +568,20 @@ export const CowGroupRecords: React.FC = () => {
           <span>Daily Collection</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('history')}
-          className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-xs font-semibold transition sm:text-sm ${
-            activeTab === 'history'
-              ? 'bg-white text-ink-900 shadow-sm'
-              : 'text-ink-500 hover:text-ink-800'
-          }`}
-        >
-          <CalendarRange className="h-4 w-4 text-dairy-600" />
-          <span>History &amp; Totals</span>
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('history')}
+            className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-xs font-semibold transition sm:text-sm ${
+              activeTab === 'history'
+                ? 'bg-white text-ink-900 shadow-sm'
+                : 'text-ink-500 hover:text-ink-800'
+            }`}
+          >
+            <CalendarRange className="h-4 w-4 text-dairy-600" />
+            <span>History &amp; Totals</span>
+          </button>
+        )}
       </div>
 
       {loadError && (
@@ -613,19 +615,21 @@ export const CowGroupRecords: React.FC = () => {
                 <span className="rounded-full bg-pooja-50 px-2.5 py-1 text-xs font-semibold text-pooja-700">
                   {cows.length} cows registered
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowAddCow(!showAddCow)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-pooja-200 bg-pooja-50 px-3 py-1.5 text-xs font-semibold text-pooja-700 transition hover:bg-pooja-100"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{showAddCow ? 'Close' : 'Add Cow'}</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCow(!showAddCow)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-pooja-200 bg-pooja-50 px-3 py-1.5 text-xs font-semibold text-pooja-700 transition hover:bg-pooja-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{showAddCow ? 'Close' : 'Add Cow'}</span>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Quick Register Cow Drawer */}
-            {showAddCow && (
+            {isAdmin && showAddCow && (
               <div className="border-b border-ink-200 bg-pooja-50/50 p-4">
                 <div className="mx-auto max-w-xl space-y-2">
                   <div className="flex items-center justify-between">
@@ -1060,7 +1064,7 @@ export const CowGroupRecords: React.FC = () => {
       {/* ========================================================================= */}
       {/* TAB 2: COW COLLECTION HISTORY & TOTALS (Month Report & Historical Data)   */}
       {/* ========================================================================= */}
-      {activeTab === 'history' && (
+      {isAdmin && activeTab === 'history' && (
         <div className="space-y-5">
           {/* All cows lifetime summary */}
           <section className="space-y-3">
