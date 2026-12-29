@@ -6,9 +6,10 @@ import { Sliders, X, Save, Calculator } from 'lucide-react';
 
 interface RateSettingsModalProps {
   onClose: () => void;
+  inline?: boolean;
 }
 
-export const RateSettingsModal: React.FC<RateSettingsModalProps> = ({ onClose }) => {
+export const RateSettingsModal: React.FC<RateSettingsModalProps> = ({ onClose, inline = false }) => {
   const { rateSettings, updateSettings } = useDairy();
 
   const [formData, setFormData] = useState<RateSettings>({ ...rateSettings });
@@ -62,8 +63,8 @@ export const RateSettingsModal: React.FC<RateSettingsModalProps> = ({ onClose })
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-ink-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-ink-200">
+    <div className={inline ? 'w-full overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-panel' : 'fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink-900/60 p-4 backdrop-blur-xs'}>
+      <div className={inline ? 'w-full overflow-hidden bg-white' : 'w-full max-w-2xl overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-2xl'}>
 
         {/* Modal Header */}
         <div className="px-6 py-4 bg-ink-50 border-b border-ink-200 flex items-center justify-between">
@@ -80,12 +81,12 @@ export const RateSettingsModal: React.FC<RateSettingsModalProps> = ({ onClose })
               </p>
             </div>
           </div>
-          <button
+          {!inline && <button
             onClick={onClose}
             className="p-1.5 text-ink-400 hover:text-ink-600 rounded-lg hover:bg-ink-200 transition-colors"
           >
             <X className="h-5 w-5" />
-          </button>
+          </button>}
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">

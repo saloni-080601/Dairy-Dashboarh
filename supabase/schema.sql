@@ -37,12 +37,16 @@ CREATE TABLE IF NOT EXISTS public.rate_settings (
     standard_clr NUMERIC(4, 2) NOT NULL DEFAULT 28.0,      -- Reference standard CLR
     standard_rate NUMERIC(6, 2) NOT NULL DEFAULT 42.00,    -- Base price for standard milk
     min_rate NUMERIC(6, 2) NOT NULL DEFAULT 25.00,         -- Floor price
+    pregnancy_check_days INTEGER NOT NULL DEFAULT 60,
     dairy_name VARCHAR(100) DEFAULT 'Green Pastures Dairy Farm',
     center_code VARCHAR(50) DEFAULT 'CTR-001',
     farmer_name VARCHAR(100) DEFAULT 'Kisan Milk Producer',
     phone VARCHAR(20) DEFAULT '+91 98765 43210',
     updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
+
+ALTER TABLE public.rate_settings
+    ADD COLUMN IF NOT EXISTS pregnancy_check_days INTEGER NOT NULL DEFAULT 60;
 
 -- 3. Create indices for high-performance date range filtering and sorting
 CREATE INDEX IF NOT EXISTS idx_milk_entries_date ON public.milk_entries (entry_date DESC);

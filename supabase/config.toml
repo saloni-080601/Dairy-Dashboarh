@@ -1,0 +1,4 @@
+[functions.invite-farm-staff]
+# The browser's OPTIONS preflight has no user JWT. The function validates the
+# Authorization bearer token itself before performing any staff account action.
+verify_jwt = false

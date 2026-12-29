@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { useDairy } from '../context/DairyContext';
+import { useLanguage } from '../context/LanguageContext';
 import { CalendarRange } from 'lucide-react';
 
 interface MonthSummary {
@@ -18,6 +19,7 @@ const litres = (value: number) => value.toLocaleString('en-IN', { maximumFractio
 
 export const MonthlySummaryTable: React.FC = () => {
   const { dailyRecords } = useDairy();
+  const { language, t } = useLanguage();
 
   const months = useMemo(() => {
     const grouped = new Map<string, MonthSummary>();
@@ -28,7 +30,7 @@ export const MonthlySummaryTable: React.FC = () => {
         const [year, monthNumber] = key.split('-').map(Number);
         month = {
           key,
-          label: new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(new Date(year, monthNumber - 1, 1)),
+          label: new Intl.DateTimeFormat(language === 'hi' ? 'hi-IN' : 'en-IN', { month: 'long', year: 'numeric' }).format(new Date(year, monthNumber - 1, 1)),
           days: 0,
           morningLitres: 0,
           eveningLitres: 0,
@@ -46,7 +48,7 @@ export const MonthlySummaryTable: React.FC = () => {
       month.weightedFat += Number(record.avgFat || 0) * Number(record.totalQuantity || 0);
     });
     return [...grouped.values()].sort((a, b) => b.key.localeCompare(a.key));
-  }, [dailyRecords]);
+  }, [dailyRecords, language]);
 
   const totals = months.reduce((sum, month) => ({
     days: sum.days + month.days,
@@ -63,17 +65,17 @@ export const MonthlySummaryTable: React.FC = () => {
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-ink-50 p-2 text-pooja-800"><CalendarRange className="h-5 w-5" /></div>
           <div>
-            <h2 id="monthly-summary-heading" className="text-sm font-semibold text-ink-900">Monthly collection</h2>
-            <p className="text-xs text-ink-400">Milk, collection days, and revenue by month.</p>
+            <h2 id="monthly-summary-heading" className="text-sm font-semibold text-ink-900">{t('monthlyCollection')}</h2>
+            <p className="text-xs text-ink-400">{t('monthlyCollectionSub')}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <div className="rounded-lg bg-pooja-50 px-3 py-2 sm:text-right">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-pooja-700">Total Revenue</p>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-pooja-700">{t('totalRevenue')}</p>
             <p className="font-mono text-lg font-bold text-pooja-900">{money(totals.amount)}</p>
           </div>
           <div className="rounded-lg bg-ink-50 px-3 py-2 sm:text-right">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500">Average Revenue / Day</p>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500">{t('avgRevenuePerDay')}</p>
             <p className="font-mono text-lg font-bold text-ink-900">{money(totals.days ? totals.amount / totals.days : 0)}</p>
           </div>
         </div>
@@ -82,15 +84,15 @@ export const MonthlySummaryTable: React.FC = () => {
         <table className="data-table min-w-[980px] text-xs">
           <thead>
             <tr>
-              <th>Month</th>
-              <th className="text-right">Days</th>
-              <th className="text-right">Morning (L)</th>
-              <th className="text-right">Evening (L)</th>
-              <th className="text-right">Total milk</th>
-              <th className="text-right">Avg fat</th>
-              <th className="text-right">Avg rate</th>
-              <th className="text-right">Total Revenue</th>
-              <th className="text-right">Avg Revenue / Day</th>
+              <th>{t('month')}</th>
+              <th className="text-right">{t('daysCol')}</th>
+              <th className="text-right">{t('morningMilkCol')}</th>
+              <th className="text-right">{t('eveningMilkCol')}</th>
+              <th className="text-right">{t('totalMilk')}</th>
+              <th className="text-right">{t('avgFat')}</th>
+              <th className="text-right">{t('avgRate')}</th>
+              <th className="text-right">{t('totalRevenue')}</th>
+              <th className="text-right">{t('avgRevenuePerDay')}</th>
             </tr>
           </thead>
           <tbody>
@@ -107,12 +109,12 @@ export const MonthlySummaryTable: React.FC = () => {
                 <td className="text-right font-mono">{money(month.days ? month.amount / month.days : 0)}</td>
               </tr>
             )) : (
-              <tr><td colSpan={9} className="py-12 text-center text-ink-400">No collection data yet.</td></tr>
+              <tr><td colSpan={9} className="py-12 text-center text-ink-400">{t('noCollectionData')}</td></tr>
             )}
           </tbody>
           {months.length > 0 && <tfoot className="border-t border-ink-200 bg-ink-50 font-semibold text-ink-800">
             <tr>
-              <td>All months revenue</td>
+              <td>{t('allMonthsRevenue')}</td>
               <td className="text-right">{totals.days}</td>
               <td className="text-right font-mono">{litres(totals.morningLitres)}</td>
               <td className="text-right font-mono">{litres(totals.eveningLitres)}</td>

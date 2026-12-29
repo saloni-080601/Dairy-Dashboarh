@@ -7,7 +7,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Source Sans 3"', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['"Source Sans 3"', '"Noto Sans Devanagari"', 'Inter', 'system-ui', 'sans-serif'],
         mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
       },
       colors: {

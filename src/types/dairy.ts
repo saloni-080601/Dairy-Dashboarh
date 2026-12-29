@@ -92,10 +92,23 @@ export interface RateSettings {
   standard_clr: number;       // reference CLR (e.g. 28.0)
   standard_rate: number;      // base reference price (e.g. 42.00 ₹)
   min_rate: number;           // floor rate (e.g. 25.00 ₹)
+  pregnancy_check_days: number; // days after AI before pregnancy diagnosis is due
   dairy_name: string;
   center_code: string;
   farmer_name: string;
   phone: string;
+}
+
+export type StaffPermission = 'milk_collection' | 'production' | 'cattle' | 'expenses' | 'reports' | 'inventory' | 'sales';
+
+export interface DairyFarmMembership {
+  farm_id: string;
+  farm_name: string;
+  user_id: string;
+  email: string;
+  role: 'admin' | 'staff';
+  permissions: Partial<Record<StaffPermission, boolean>>;
+  is_active: boolean;
 }
 
 export type ExpenseCategoryType = 'cow' | 'dairy';
