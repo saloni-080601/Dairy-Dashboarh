@@ -165,46 +165,41 @@ export const DEFAULT_BUFFALO_RATE_CHART = mergeRateChart(BASE_BUFFALO_RATE_CHART
 
 const STORAGE_KEY_CUSTOM_COW = 'dairyflow_chart_cow';
 const STORAGE_KEY_CUSTOM_BUFFALO = 'dairyflow_chart_buffalo';
+const ACTIVE_FARM_KEY = 'dairyflow_active_farm_id';
 
-const mergeStoredChart = (
-  defaults: Record<number, Record<string, number>>,
-  stored: Record<number, Record<string, number>>
-): Record<number, Record<string, number>> => {
-  const merged: Record<number, Record<string, number>> = Object.fromEntries(
-    Object.entries(defaults).map(([clr, rates]) => [Number(clr), { ...rates }])
-  );
-  for (const [clr, rates] of Object.entries(stored)) {
-    merged[Number(clr)] = { ...(merged[Number(clr)] || {}), ...rates };
-  }
-  return merged;
-};
+function farmChartStorageKey(key: string): string {
+  const farmId = localStorage.getItem(ACTIVE_FARM_KEY);
+  return farmId ? `${key}:${farmId}` : key;
+}
 
 export function getStoredCowChart(): Record<number, Record<string, number>> {
-  const stored = localStorage.getItem(STORAGE_KEY_CUSTOM_COW);
+  const stored = localStorage.getItem(farmChartStorageKey(STORAGE_KEY_CUSTOM_COW));
   if (stored) {
     try {
-      return mergeStoredChart(DEFAULT_COW_RATE_CHART, JSON.parse(stored));
+      const chart = JSON.parse(stored);
+      return chart && typeof chart === 'object' ? chart : {};
     } catch {}
   }
-  return DEFAULT_COW_RATE_CHART;
+  return {};
 }
 
 export function saveStoredCowChart(chart: Record<number, Record<string, number>>): void {
-  localStorage.setItem(STORAGE_KEY_CUSTOM_COW, JSON.stringify(chart));
+  localStorage.setItem(farmChartStorageKey(STORAGE_KEY_CUSTOM_COW), JSON.stringify(chart));
 }
 
 export function getStoredBuffaloChart(): Record<number, Record<string, number>> {
-  const stored = localStorage.getItem(STORAGE_KEY_CUSTOM_BUFFALO);
+  const stored = localStorage.getItem(farmChartStorageKey(STORAGE_KEY_CUSTOM_BUFFALO));
   if (stored) {
     try {
-      return mergeStoredChart(DEFAULT_BUFFALO_RATE_CHART, JSON.parse(stored));
+      const chart = JSON.parse(stored);
+      return chart && typeof chart === 'object' ? chart : {};
     } catch {}
   }
-  return DEFAULT_BUFFALO_RATE_CHART;
+  return {};
 }
 
 export function saveStoredBuffaloChart(chart: Record<number, Record<string, number>>): void {
-  localStorage.setItem(STORAGE_KEY_CUSTOM_BUFFALO, JSON.stringify(chart));
+  localStorage.setItem(farmChartStorageKey(STORAGE_KEY_CUSTOM_BUFFALO), JSON.stringify(chart));
 }
 
 /**
@@ -242,60 +237,10 @@ export function lookupRateFromChart(
   // Milk type comes from the user's choice, never from Fat or CLR.
   const milkType = forcedMilkType;
 
-  if (milkType === 'cow') {
-    const cowChart = getStoredCowChart();
-    const clrRow = cowChart[clampedClr];
-    if (clrRow && clrRow[fatKey] !== undefined) {
-      return {
-        rate: clrRow[fatKey],
-        snf,
-        milkType: 'cow',
-        matchedInChart: true
-      };
-    }
-
-    // If Fat is between 3.2 and 5.5 but out of exact key, clamp or interpolate
-    const numFat = parseFloat(fatKey);
-    if (numFat < 3.2) {
-      const base = clrRow?.['3.2'] || 17.48;
-      const rate = Math.max(15, base - (3.2 - numFat) * 1.5);
-      return { rate: Number(rate.toFixed(2)), snf, milkType: 'cow', matchedInChart: false, notes: 'Extrapolated (< 3.2 Fat)' };
-    } else if (numFat > 5.5 && numFat < 6.5) {
-      const base = clrRow?.['5.5'] || 50.46;
-      const rate = base + (numFat - 5.5) * 4.0;
-      return { rate: Number(rate.toFixed(2)), snf, milkType: 'cow', matchedInChart: false, notes: 'Extrapolated (> 5.5 Fat)' };
-    }
-  } else {
-    // Buffalo (Bhains)
-    const buffaloChart = getStoredBuffaloChart();
-    const clrRow = buffaloChart[clampedClr];
-    if (clrRow && clrRow[fatKey] !== undefined) {
-      return {
-        rate: clrRow[fatKey],
-        snf,
-        milkType: 'buffalo',
-        matchedInChart: true
-      };
-    }
-
-    const numFat = parseFloat(fatKey);
-    if (numFat < 8.0) {
-      const base = clrRow?.['8.0'] || 71.20;
-      const rate = Math.max(50, base - (8.0 - numFat) * 8.5);
-      return { rate: Number(rate.toFixed(2)), snf, milkType: 'buffalo', matchedInChart: false, notes: 'Extrapolated (< 8.0 Fat)' };
-    } else if (numFat > 10.0) {
-      const base = clrRow?.['10.0'] || 89.00;
-      const rate = base + (numFat - 10.0) * 8.9;
-      return { rate: Number(rate.toFixed(2)), snf, milkType: 'buffalo', matchedInChart: false, notes: 'Extrapolated (> 10.0 Fat)' };
-    }
+  const chart = milkType === 'cow' ? getStoredCowChart() : getStoredBuffaloChart();
+  const rate = chart[clampedClr]?.[fatKey];
+  if (rate !== undefined && Number.isFinite(Number(rate)) && Number(rate) > 0) {
+    return { rate: Number(rate), snf, milkType, matchedInChart: true };
   }
-
-  // Fallback formula if completely outside
-  const fallbackRate = (fat * 7.5) + (snf * 2.0);
-  return {
-    rate: Number(fallbackRate.toFixed(2)),
-    snf,
-    milkType,
-    matchedInChart: false
-  };
+  return { rate: 0, snf, milkType, matchedInChart: false, notes: 'No rate is configured for this farm and milk type.' };
 }

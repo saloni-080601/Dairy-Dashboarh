@@ -8,7 +8,12 @@ import {
   fetchRateCharts,
   saveRateSettings,
   isSupabaseConfigured,
-  syncLocalToSupabase
+  syncLocalToSupabase,
+  fetchCowCollection,
+  createCowProfile,
+  deleteCowProfile,
+  CowProfileRecord,
+  CowMilkRecord as ApiCowMilkRecord,
 } from '../lib/supabase';
 import {
   groupEntriesByDate,
@@ -18,6 +23,13 @@ import {
 } from '../lib/calculations';
 import { format } from 'date-fns';
 import { generateSampleMilkEntries } from '../lib/mockData';
+
+export interface CowProfile extends CowProfileRecord {}
+
+export interface CowMilkRecord extends Omit<ApiCowMilkRecord, 'cow_id'> {
+  id: string;
+  cowId: string;
+}
 
 interface DairyContextType {
   entries: MilkEntry[];
@@ -36,6 +48,15 @@ interface DairyContextType {
   refreshData: () => Promise<void>;
   syncDataToSupabase: () => Promise<{ success: boolean; count: number; message?: string }>;
   selectedDayRecord: DailyRecord | undefined;
+  // Registered cows & cow milk records (shared across Production, Settings, Cattle, Expenses)
+  cows: CowProfile[];
+  cowMilkRecords: CowMilkRecord[];
+  setCowMilkRecords: React.Dispatch<React.SetStateAction<CowMilkRecord[]>>;
+  isCowsLoading: boolean;
+  cowsError: string | null;
+  refreshCows: () => Promise<void>;
+  addCow: (name: string) => Promise<{ cow?: CowProfile; error?: string }>;
+  deleteCow: (cowId: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 const DairyContext = createContext<DairyContextType | undefined>(undefined);
@@ -48,10 +69,41 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [supabaseError, setSupabaseError] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
 
+  // Shared cows state
+  const [cows, setCows] = useState<CowProfile[]>([]);
+  const [cowMilkRecords, setCowMilkRecords] = useState<CowMilkRecord[]>([]);
+  const [isCowsLoading, setIsCowsLoading] = useState<boolean>(true);
+  const [cowsError, setCowsError] = useState<string | null>(null);
+
+  const refreshCows = useCallback(async () => {
+    setIsCowsLoading(true);
+    setCowsError(null);
+    const result = await fetchCowCollection();
+    if (result.error) {
+      setCowsError(result.error);
+      setCows([]);
+      setCowMilkRecords([]);
+      setIsCowsLoading(false);
+      return;
+    }
+    setCows(result.cows);
+    setCowMilkRecords(
+      result.records.map((record) => ({
+        id: record.id,
+        cowId: record.cow_id,
+        date: record.date,
+        session: record.session,
+        quantity: record.quantity,
+      }))
+    );
+    setIsCowsLoading(false);
+  }, []);
+
   const refreshData = useCallback(async () => {
     if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1') {
       setEntries(generateSampleMilkEntries());
       setIsLoading(false);
+      setIsCowsLoading(false);
       return;
     }
     setIsLoading(true);
@@ -67,7 +119,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const [entriesRes, settingsRes] = await Promise.all([
         fetchMilkEntries(),
         fetchRateSettings(),
-        fetchRateCharts()
+        fetchRateCharts(),
+        refreshCows(),
       ]);
 
       setEntries(entriesRes.data);
@@ -82,7 +135,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [refreshCows]);
 
   useEffect(() => {
     refreshData();
@@ -145,11 +198,33 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const result = await saveRateSettings(settings);
     if (result.success) {
       setRateSettings(settings);
-      // Recalculate entries if user wants or refresh
       return true;
     }
     return false;
   };
+
+  const addCow = useCallback(async (name: string): Promise<{ cow?: CowProfile; error?: string }> => {
+    const trimmed = name.trim();
+    if (!trimmed) return { error: 'Enter a cow name or tag.' };
+    if (cows.some(c => c.name.toLowerCase() === trimmed.toLowerCase())) {
+      return { error: 'DUPLICATE_COW' };
+    }
+    const result = await createCowProfile(trimmed);
+    if (result.error || !result.cow) {
+      return { error: result.error || 'Could not save cow.' };
+    }
+    const added = result.cow;
+    setCows(prev => prev.some(c => c.id === added.id) ? prev : [...prev, added].sort((a, b) => a.name.localeCompare(b.name)));
+    return { cow: added };
+  }, [cows]);
+
+  const deleteCow = useCallback(async (cowId: string): Promise<{ success: boolean; error?: string }> => {
+    const result = await deleteCowProfile(cowId);
+    if (!result.success) return result;
+    setCows(prev => prev.filter(c => c.id !== cowId));
+    setCowMilkRecords(prev => prev.filter(r => r.cowId !== cowId));
+    return { success: true };
+  }, []);
 
   const syncDataToSupabase = async () => {
     const result = await syncLocalToSupabase();
@@ -179,6 +254,14 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData,
         syncDataToSupabase,
         selectedDayRecord,
+        cows,
+        cowMilkRecords,
+        setCowMilkRecords,
+        isCowsLoading,
+        cowsError,
+        refreshCows,
+        addCow,
+        deleteCow,
       }}
     >
       {children}

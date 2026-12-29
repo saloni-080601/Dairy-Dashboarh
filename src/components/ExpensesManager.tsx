@@ -52,22 +52,19 @@ import {
   QUICK_EXPENSE_TEMPLATES,
   PAYMENT_MODES,
 } from '../lib/expensesData';
-import { COW_GROUPS } from '../lib/cowGroupData';
+import { useLanguage } from '../context/LanguageContext';
 
 type FilterPeriod = 'this-month' | 'last-month' | 'last-30-days' | 'all-time' | 'custom';
 type CowMilkUsageRecord = { date: string; quantity: number };
 
 export const ExpensesManager: React.FC = () => {
-  const { dailyRecords } = useDairy();
+  const { dailyRecords, cowMilkRecords: contextCowMilkRecords } = useDairy();
+  const { t } = useLanguage();
   const [expenses, setExpenses] = useState<DairyExpense[]>([]);
-  const [cowMilkRecords] = useState<CowMilkUsageRecord[]>(() => {
-    try {
-      const records = JSON.parse(localStorage.getItem('dairy_cow_records') || '[]') as CowMilkUsageRecord[];
-      return records.filter(record => record.date && Number.isFinite(Number(record.quantity)));
-    } catch {
-      return [];
-    }
-  });
+  const cowMilkRecords: CowMilkUsageRecord[] = useMemo(
+    () => contextCowMilkRecords.map(record => ({ date: record.date, quantity: Number(record.quantity) })),
+    [contextCowMilkRecords]
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingExpense, setEditingExpense] = useState<DairyExpense | null>(null);
@@ -113,7 +110,7 @@ export const ExpensesManager: React.FC = () => {
       setExpenses(expResult.data || []);
 
       const dynamicCows = (cowsResult.cows || []).map(c => c.name);
-      const combined = Array.from(new Set(['All Cows / Farm', ...COW_GROUPS, ...dynamicCows]));
+      const combined = Array.from(new Set(['All Cows / Farm', ...dynamicCows]));
       setCowList(combined);
     } catch (err) {
       console.error('Failed to load expenses:', err);
@@ -1168,7 +1165,7 @@ export const ExpensesManager: React.FC = () => {
                     >
                       {cowList.map(cow => (
                         <option key={cow} value={cow}>
-                          {cow === 'All Cows / Farm' ? 'All Cows / Entire Farm' : `Cow: ${cow}`}
+                          {cow === 'All Cows / Farm' ? t('allCowsFarm') : `${t('cow')}: ${cow}`}
                         </option>
                       ))}
                     </select>

@@ -144,7 +144,7 @@ export const BREEDING_STATUS_META: Record<
     color: '#7c3aed',
     bgColor: '#f5f3ff',
     borderColor: '#ddd6fe',
-    description: 'Check for heat again after 21 days and schedule a pregnancy diagnosis after 60 days.',
+    description: 'Check for heat again after 21 days and schedule a pregnancy diagnosis after the configured interval.',
   },
   confirmed_pregnant: {
     label: 'Confirmed Pregnant',
@@ -251,7 +251,7 @@ export interface ReproductionCycleAnalysis {
   };
 }
 
-export function analyzeReproductionCycle(breeding: CowBreedingRecord): ReproductionCycleAnalysis {
+export function analyzeReproductionCycle(breeding: CowBreedingRecord, pregnancyCheckDays = 60): ReproductionCycleAnalysis {
   const now = new Date();
   const calvingDate = parseISO(breeding.last_calving_date);
   const daysSinceCalving = Math.max(0, differenceInDays(now, calvingDate));
@@ -314,20 +314,18 @@ export function analyzeReproductionCycle(breeding: CowBreedingRecord): Reproduct
   const pdCheckDue =
     breeding.status === 'inseminated' &&
     daysSinceAI !== null &&
-    daysSinceAI >= 60 &&
+    daysSinceAI >= pregnancyCheckDays &&
     !isPregnant;
 
   let urgentAlert: string | null = null;
   if (repeatHeatCheckDue) {
     urgentAlert = 'Heat watch: It has been 18–24 days since AI. The cow may return to heat; monitor closely.';
   } else if (pdCheckDue) {
-    urgentAlert = 'Pregnancy diagnosis due: It has been 60 days since AI. Schedule a veterinary check.';
+    urgentAlert = `Pregnancy diagnosis due: It has been ${pregnancyCheckDays} days since AI. Schedule a veterinary check.`;
   } else if (isPregnant && daysUntilDry !== null && daysUntilDry <= 10 && daysUntilDry >= 0) {
     urgentAlert = `Dry period reminder: Calving is approaching. Stop milking within ${daysUntilDry} days.`;
   } else if (isPregnant && daysUntilDelivery !== null && daysUntilDelivery <= 7 && daysUntilDelivery >= 0) {
     urgentAlert = `Calving alert: ${daysUntilDelivery} days remaining. Prepare the calving area and supplies.`;
-  } else if (isReadyForAI && !breeding.ai_date) {
-    urgentAlert = `AI window: ${daysSinceCalving} days have passed since calving. Consider scheduling AI.`;
   }
 
   const statusMeta = BREEDING_STATUS_META[breeding.status] || BREEDING_STATUS_META.resting;

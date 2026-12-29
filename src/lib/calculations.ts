@@ -11,6 +11,7 @@ export const DEFAULT_RATE_SETTINGS: RateSettings = {
   standard_clr: 28.0,    // 28 CLR reference
   standard_rate: 42.40,  // Base price at 4.0 Fat & 28 CLR
   min_rate: 15.00,       // Minimum floor price
+  pregnancy_check_days: 60,
   dairy_name: "Piyush's Farm",
   center_code: 'CTR-001',
   farmer_name: 'Kisan Milk Producer',
@@ -39,6 +40,8 @@ export function calculateMilkRate(
 
   // By default and as required, Rate is compared against the Rate Chart (e.g. 4.0 Fat & 26 CLR = 37.98)
   const chartResult = lookupRateFromChart(fat, clr, milkType);
+
+  if (settings.formula_mode === 'chart' && !chartResult.matchedInChart) return 0;
 
   // If a specific alternate mathematical mode was intentionally requested, use it
   if (settings.formula_mode === 'fat_snf') {

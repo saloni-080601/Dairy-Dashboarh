@@ -13,10 +13,11 @@ import {
   CowBreedingAttemptInput,
   CowHealthRecord,
   CowHealthRecordInput,
+  DairyFarmMembership,
+  StaffPermission,
 } from '../types/dairy';
 import { calculateSNF, calculateMilkRate, calculateAmount, DEFAULT_RATE_SETTINGS } from './calculations';
 import { DEFAULT_DEWORMING_INTERVAL_DAYS } from './calfData';
-import { generateSampleMilkEntries } from './mockData';
 import {
   DEFAULT_COW_RATE_CHART,
   DEFAULT_BUFFALO_RATE_CHART,
@@ -33,6 +34,194 @@ const STORAGE_KEY_CONFIG = 'dairyflow_supabase_config';
 const STORAGE_KEY_EXPENSES = 'dairyflow_expenses';
 const STORAGE_KEY_CALVES = 'dairyflow_calves';
 const STORAGE_KEY_BREEDING = 'dairyflow_cow_breeding';
+const STORAGE_KEY_FARM_MEMBERSHIP = 'dairyflow_farm_membership';
+const STORAGE_KEY_ACTIVE_FARM = 'dairyflow_active_farm_id';
+const LEGACY_FARM_ID = '00000000-0000-4000-8000-000000000001';
+
+function farmStorageKey(key: string): string {
+  const farmId = localStorage.getItem(STORAGE_KEY_ACTIVE_FARM);
+  return farmId ? `${key}:${farmId}` : key;
+}
+
+function activateFarmStorage(farmId: string): void {
+  localStorage.setItem(STORAGE_KEY_ACTIVE_FARM, farmId);
+  if (farmId !== LEGACY_FARM_ID) return;
+  for (const key of [STORAGE_KEY_ENTRIES, STORAGE_KEY_PENDING_ENTRIES, STORAGE_KEY_SETTINGS, STORAGE_KEY_EXPENSES, STORAGE_KEY_CALVES, STORAGE_KEY_BREEDING, STORAGE_KEY_HERD_COWS, 'dairyflow_chart_cow', 'dairyflow_chart_buffalo']) {
+    const farmKey = `${key}:${farmId}`;
+    const legacyValue = localStorage.getItem(key);
+    if (legacyValue && !localStorage.getItem(farmKey)) localStorage.setItem(farmKey, legacyValue);
+  }
+}
+
+export async function fetchMyFarmMembership(): Promise<{ membership: DairyFarmMembership | null; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { membership: null };
+  const { data: { user }, error: userError } = await client.auth.getUser();
+  if (userError || !user) return { membership: null, error: userError?.message };
+  const { data, error } = await client
+    .from('dairy_farm_memberships')
+    .select('farm_id,user_id,email,role,permissions,is_active,dairy_farms!inner(name)')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (error) return { membership: null, error: error.message };
+  if (!data) return { membership: null };
+  const farm = data.dairy_farms as unknown as { name: string };
+  const membership: DairyFarmMembership = {
+    farm_id: String(data.farm_id),
+    farm_name: farm.name,
+    user_id: String(data.user_id),
+    email: String(data.email),
+    role: data.role as DairyFarmMembership['role'],
+    permissions: (data.permissions ?? {}) as Partial<Record<StaffPermission, boolean>>,
+    is_active: Boolean(data.is_active),
+  };
+  activateFarmStorage(membership.farm_id);
+  localStorage.setItem(STORAGE_KEY_FARM_MEMBERSHIP, JSON.stringify(membership));
+  return { membership };
+}
+
+export async function createMyDairyFarm(name: string, location = '', phone = ''): Promise<{ error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { error: 'Connect Supabase before creating a dairy farm.' };
+  const { error } = await client.rpc('create_my_dairy_farm', {
+    farm_name: name.trim(),
+    farm_location: location.trim(),
+    farm_phone: phone.trim(),
+  });
+  return error ? { error: error.message } : {};
+}
+
+export interface DairyFarmDetails {
+  id: string;
+  name: string;
+  location: string;
+  phone: string;
+}
+
+export async function fetchMyDairyFarmDetails(farmId: string): Promise<{ data: DairyFarmDetails | null; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client || !farmId) return { data: null };
+  const { data, error } = await client
+    .from('dairy_farms')
+    .select('id,name,location,phone')
+    .eq('id', farmId)
+    .maybeSingle();
+  if (error) return { data: null, error: error.message };
+  if (!data) return { data: null };
+  return {
+    data: {
+      id: String(data.id),
+      name: String(data.name ?? ''),
+      location: String(data.location ?? ''),
+      phone: String(data.phone ?? ''),
+    },
+  };
+}
+
+export async function updateMyDairyFarmDetails(
+  farmId: string,
+  updates: { name: string; location: string; phone: string }
+): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured.' };
+  const { error } = await client
+    .from('dairy_farms')
+    .update({
+      name: updates.name.trim(),
+      location: updates.location.trim(),
+      phone: updates.phone.trim(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', farmId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function savePreferredLanguageToAuth(lang: 'en' | 'hi'): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false };
+  try {
+    const { data: { session } } = await client.auth.getSession();
+    if (!session) return { success: false };
+    const { error } = await client.auth.updateUser({ data: { preferred_language: lang } });
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function updateMyProfile(fullName: string): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured.' };
+  const { error } = await client.auth.updateUser({ data: { full_name: fullName.trim() } });
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function updateMyPassword(newPassword: string): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase is not configured.' };
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function fetchFarmStaff(): Promise<{ members: DairyFarmMembership[]; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { members: [], error: 'Connect Supabase to manage staff.' };
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { members: [], error: 'Sign in to manage staff.' };
+  const { data: own, error: ownError } = await client
+    .from('dairy_farm_memberships')
+    .select('farm_id')
+    .eq('user_id', user.id)
+    .eq('is_active', true)
+    .maybeSingle();
+  if (ownError || !own) return { members: [], error: ownError?.message ?? 'No active dairy farm found.' };
+  const { data, error } = await client
+    .from('dairy_farm_memberships')
+    .select('farm_id,user_id,email,role,permissions,is_active,dairy_farms!inner(name)')
+    .eq('farm_id', own.farm_id)
+    .order('created_at');
+  if (error) return { members: [], error: error.message };
+  return {
+    members: (data ?? []).map(row => ({
+      farm_id: String(row.farm_id),
+      farm_name: (row.dairy_farms as unknown as { name: string }).name,
+      user_id: String(row.user_id),
+      email: String(row.email),
+      role: row.role as DairyFarmMembership['role'],
+      permissions: (row.permissions ?? {}) as Partial<Record<StaffPermission, boolean>>,
+      is_active: Boolean(row.is_active),
+    })),
+  };
+}
+
+export async function createFarmStaff(username: string, password: string, permissions: Partial<Record<StaffPermission, boolean>>) {
+  const client = getSupabaseClient();
+  if (!client) return { error: 'Connect Supabase to create staff accounts.' };
+  const { data, error } = await client.functions.invoke('invite-farm-staff', { body: { username: username.trim().toLowerCase(), password, permissions } });
+  if (error) {
+    const context = error.context;
+    if (context instanceof Response) {
+      const detail = await context.clone().json().catch(() => null) as { error?: string } | null;
+      if (detail?.error) return { error: detail.error };
+    }
+    return { error: error.message };
+  }
+  return data as { error?: string; username?: string; password?: string };
+}
+
+export async function updateFarmStaff(
+  userId: string,
+  updates: { permissions?: Partial<Record<StaffPermission, boolean>>; is_active?: boolean }
+): Promise<{ error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { error: 'Connect Supabase to manage staff.' };
+  const { error } = await client.from('dairy_farm_memberships').update(updates).eq('user_id', userId).eq('role', 'staff');
+  return error ? { error: error.message } : {};
+}
 
 const normalizeCowName = (value: string): string => {
   const normalized = value.trim().toUpperCase();
@@ -133,7 +322,7 @@ export async function deleteExpense(id: string): Promise<{ success: boolean; err
 
 function getLocalExpenses(): DairyExpense[] {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY_EXPENSES);
+    const stored = localStorage.getItem(farmStorageKey(STORAGE_KEY_EXPENSES));
     return stored ? JSON.parse(stored) as DairyExpense[] : [];
   } catch {
     return [];
@@ -141,7 +330,7 @@ function getLocalExpenses(): DairyExpense[] {
 }
 
 function saveLocalExpenses(expenses: DairyExpense[]): void {
-  localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(expenses));
+  localStorage.setItem(farmStorageKey(STORAGE_KEY_EXPENSES), JSON.stringify(expenses));
 }
 
 function saveLocalExpense(expense: DairyExpense): void {
@@ -159,7 +348,7 @@ function saveLocalExpense(expense: DairyExpense): void {
 async function migrateLocalCalves(client: SupabaseClient): Promise<string | undefined> {
   let stored: string | null;
   try {
-    stored = localStorage.getItem(STORAGE_KEY_CALVES);
+    stored = localStorage.getItem(farmStorageKey(STORAGE_KEY_CALVES));
   } catch {
     return 'Could not read existing calf records from this browser.';
   }
@@ -206,7 +395,7 @@ async function migrateLocalCalves(client: SupabaseClient): Promise<string | unde
   }
 
   try {
-    localStorage.removeItem(STORAGE_KEY_CALVES);
+    localStorage.removeItem(farmStorageKey(STORAGE_KEY_CALVES));
   } catch {
     return 'Calves were copied to Supabase, but the old browser copy could not be removed.';
   }
@@ -312,7 +501,7 @@ export async function deleteCalf(id: string): Promise<{ success: boolean; error?
 async function migrateLocalBreedingRecords(client: SupabaseClient): Promise<string | undefined> {
   let stored: string | null;
   try {
-    stored = localStorage.getItem(STORAGE_KEY_BREEDING);
+    stored = localStorage.getItem(farmStorageKey(STORAGE_KEY_BREEDING));
   } catch {
     return 'Could not read existing mother/breeding records from this browser.';
   }
@@ -340,7 +529,7 @@ async function migrateLocalBreedingRecords(client: SupabaseClient): Promise<stri
   }
 
   try {
-    localStorage.removeItem(STORAGE_KEY_BREEDING);
+    localStorage.removeItem(farmStorageKey(STORAGE_KEY_BREEDING));
   } catch {
     return 'Mother/breeding records were copied to Supabase, but the old browser copy could not be removed.';
   }
@@ -592,7 +781,7 @@ export async function fetchHerdCows(): Promise<{ data: string[]; error?: string 
 
   let localCows: string[] = [];
   try {
-    const stored = localStorage.getItem(STORAGE_KEY_HERD_COWS);
+    const stored = localStorage.getItem(farmStorageKey(STORAGE_KEY_HERD_COWS));
     if (stored) {
       const parsed = JSON.parse(stored);
       if (!Array.isArray(parsed)) throw new Error('Invalid cow data format.');
@@ -620,7 +809,7 @@ export async function fetchHerdCows(): Promise<{ data: string[]; error?: string 
     }
 
     try {
-      if (localStorage.getItem(STORAGE_KEY_HERD_COWS)) localStorage.removeItem(STORAGE_KEY_HERD_COWS);
+      if (localStorage.getItem(farmStorageKey(STORAGE_KEY_HERD_COWS))) localStorage.removeItem(farmStorageKey(STORAGE_KEY_HERD_COWS));
     } catch {
       return { data: Array.from(names), error: 'Mother records were copied to Supabase, but the old browser copy could not be removed.' };
     }
@@ -708,6 +897,18 @@ export async function createCowProfile(name: string): Promise<{ cow?: CowProfile
   }
 }
 
+export async function deleteCowProfile(cowId: string): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Supabase connection is required to delete a cow.' };
+  try {
+    const { error } = await client.from('cows').delete().eq('id', cowId);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function saveCowMilkRecord(record: Omit<CowMilkRecord, 'id'>): Promise<{ record?: CowMilkRecord; error?: string }> {
   const client = getSupabaseClient();
   if (!client) return { error: 'Supabase connection is required to save cow milk.' };
@@ -716,7 +917,7 @@ export async function saveCowMilkRecord(record: Omit<CowMilkRecord, 'id'>): Prom
       ? crypto.randomUUID()
       : `milk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const { data, error } = await client.from('cow_milk_records')
-      .upsert({ id, ...record }, { onConflict: 'cow_id,date,session' })
+      .upsert({ id, ...record }, { onConflict: 'farm_id,cow_id,date,session' })
       .select('id, cow_id, date, session, quantity')
       .single();
     if (error) return { error: error.message };
@@ -729,19 +930,43 @@ export async function saveCowMilkRecord(record: Omit<CowMilkRecord, 'id'>): Prom
   }
 }
 
-export async function fetchRateCharts(): Promise<{ charts: MilkRateCharts; error?: string }> {
+export async function fetchRateCharts(): Promise<{ charts: MilkRateCharts; hasChart: boolean; error?: string }> {
   const client = getSupabaseClient();
   const localCharts = { cow: getStoredCowChart(), buffalo: getStoredBuffaloChart() };
-  if (!client) return { charts: localCharts };
+  const localHasChart = Object.values(localCharts).some(chart => Object.values(chart).some(row => Object.keys(row).length > 0));
+  const cloneChart = (chart: Record<number, Record<string, number>>) =>
+    Object.fromEntries(Object.entries(chart).map(([clr, rates]) => [clr, { ...rates }]));
+  const defaultCharts = { cow: cloneChart(DEFAULT_COW_RATE_CHART), buffalo: cloneChart(DEFAULT_BUFFALO_RATE_CHART) };
+  if (!client) {
+    if (!localHasChart) {
+      saveStoredCowChart(defaultCharts.cow);
+      saveStoredBuffaloChart(defaultCharts.buffalo);
+    }
+    return { charts: localHasChart ? localCharts : defaultCharts, hasChart: localHasChart };
+  }
+
+  const farmId = localStorage.getItem(STORAGE_KEY_ACTIVE_FARM);
+  if (!farmId) return { charts: defaultCharts, hasChart: false };
+  const { data: farm, error: farmError } = await client.from('dairy_farms').select('rate_chart_enabled').eq('id', farmId).maybeSingle();
+  if (farmError) return { charts: localHasChart ? localCharts : defaultCharts, hasChart: localHasChart, error: farmError.message };
+  if (!farm?.rate_chart_enabled) {
+    saveStoredCowChart(defaultCharts.cow);
+    saveStoredBuffaloChart(defaultCharts.buffalo);
+    return { charts: defaultCharts, hasChart: false };
+  }
 
   const { data, error } = await client.from('rate_charts').select('milk_type, clr, fat, rate');
-  if (error) return { charts: localCharts, error: error.message };
+  if (error) return { charts: localHasChart ? localCharts : defaultCharts, hasChart: localHasChart, error: error.message };
 
   const charts: MilkRateCharts = {
-    cow: Object.fromEntries(Object.entries(DEFAULT_COW_RATE_CHART).map(([clr, fats]) => [clr, { ...fats }])),
-    buffalo: Object.fromEntries(Object.entries(DEFAULT_BUFFALO_RATE_CHART).map(([clr, fats]) => [clr, { ...fats }]))
+    cow: cloneChart(DEFAULT_COW_RATE_CHART),
+    buffalo: cloneChart(DEFAULT_BUFFALO_RATE_CHART),
   };
-  if (!data?.length) return { charts: localCharts };
+  if (!data?.length) {
+    saveStoredCowChart(charts.cow);
+    saveStoredBuffaloChart(charts.buffalo);
+    return { charts, hasChart: false };
+  }
   for (const row of data || []) {
     const milkType = row.milk_type as 'cow' | 'buffalo';
     charts[milkType][Number(row.clr)] ||= {};
@@ -750,7 +975,7 @@ export async function fetchRateCharts(): Promise<{ charts: MilkRateCharts; error
   // Daily entry reads from local storage; keep it aligned with the shared chart.
   saveStoredCowChart(charts.cow);
   saveStoredBuffaloChart(charts.buffalo);
-  return { charts };
+  return { charts, hasChart: true };
 }
 
 export async function saveRateCharts(charts: MilkRateCharts): Promise<{ success: boolean; error?: string }> {
@@ -759,11 +984,19 @@ export async function saveRateCharts(charts: MilkRateCharts): Promise<{ success:
 
   const rows = (['cow', 'buffalo'] as const).flatMap(milk_type =>
     Object.entries(charts[milk_type]).flatMap(([clr, fats]) =>
-      Object.entries(fats).map(([fat, rate]) => ({ milk_type, clr: Number(clr), fat: Number(fat), rate }))
+      Object.entries(fats).filter(([, rate]) => Number(rate) > 0).map(([fat, rate]) => ({ milk_type, clr: Number(clr), fat: Number(fat), rate }))
     )
   );
-  const { error } = await client.from('rate_charts').upsert(rows, { onConflict: 'milk_type,clr,fat' });
-  return error ? { success: false, error: error.message } : { success: true };
+  if (!rows.length) return { success: false, error: 'Enter or import at least one rate before saving.' };
+  const farmId = localStorage.getItem(STORAGE_KEY_ACTIVE_FARM);
+  if (!farmId) return { success: false, error: 'The current farm could not be identified.' };
+  const { error: deleteError } = await client.from('rate_charts').delete().eq('farm_id', farmId);
+  if (deleteError) return { success: false, error: deleteError.message };
+  const { error } = await client.from('rate_charts').upsert(rows, { onConflict: 'farm_id,milk_type,clr,fat' });
+  if (error) return { success: false, error: error.message };
+  const { error: enableError } = await client.from('dairy_farms').update({ rate_chart_enabled: true }).eq('id', farmId);
+  if (enableError) return { success: false, error: enableError.message };
+  return { success: true };
 }
 
 interface SupabaseConfig {
@@ -844,6 +1077,9 @@ export async function testSupabaseConnection(url: string, anonKey: string): Prom
           success: true,
           message: 'Connected to Supabase! (Notice: Table "milk_entries" not yet created. Run schema.sql in Supabase SQL editor)',
         };
+      }
+      if (error.code === '42501') {
+        return { success: true, message: 'Connected to Supabase. Farm data access will be checked after login.' };
       }
       return { success: false, message: error.message };
     }
@@ -1043,12 +1279,8 @@ export async function saveRateSettings(settings: RateSettings): Promise<{ succes
 // -----------------------------------------------------------------------------
 
 function getLocalEntries(): MilkEntry[] {
-  const stored = localStorage.getItem(STORAGE_KEY_ENTRIES);
-  if (!stored) {
-    const initial = generateSampleMilkEntries();
-    localStorage.setItem(STORAGE_KEY_ENTRIES, JSON.stringify(initial));
-    return initial;
-  }
+  const stored = localStorage.getItem(farmStorageKey(STORAGE_KEY_ENTRIES));
+  if (!stored) return [];
   try {
     return JSON.parse(stored);
   } catch {
@@ -1068,7 +1300,7 @@ function saveLocalEntry(entry: Omit<MilkEntry, 'id'> & { id?: string }): MilkEnt
         updated_at: new Date().toISOString(),
       };
       entries[existingIdx] = updated;
-      localStorage.setItem(STORAGE_KEY_ENTRIES, JSON.stringify(entries));
+      localStorage.setItem(farmStorageKey(STORAGE_KEY_ENTRIES), JSON.stringify(entries));
       return updated;
     }
   }
@@ -1081,7 +1313,7 @@ function saveLocalEntry(entry: Omit<MilkEntry, 'id'> & { id?: string }): MilkEnt
   };
 
   entries.unshift(newEntry);
-  localStorage.setItem(STORAGE_KEY_ENTRIES, JSON.stringify(entries));
+  localStorage.setItem(farmStorageKey(STORAGE_KEY_ENTRIES), JSON.stringify(entries));
   return newEntry;
 }
 
@@ -1096,13 +1328,13 @@ function createMilkEntryId(): string {
 function deleteLocalEntry(id: string): void {
   const entries = getLocalEntries();
   const filtered = entries.filter(e => e.id !== id);
-  localStorage.setItem(STORAGE_KEY_ENTRIES, JSON.stringify(filtered));
+  localStorage.setItem(farmStorageKey(STORAGE_KEY_ENTRIES), JSON.stringify(filtered));
 }
 
 function getLocalRateSettings(): RateSettings {
-  const stored = localStorage.getItem(STORAGE_KEY_SETTINGS);
+  const stored = localStorage.getItem(farmStorageKey(STORAGE_KEY_SETTINGS));
   if (!stored) {
-    localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(DEFAULT_RATE_SETTINGS));
+    localStorage.setItem(farmStorageKey(STORAGE_KEY_SETTINGS), JSON.stringify(DEFAULT_RATE_SETTINGS));
     return DEFAULT_RATE_SETTINGS;
   }
   try {
@@ -1114,7 +1346,7 @@ function getLocalRateSettings(): RateSettings {
 }
 
 function saveLocalRateSettings(settings: RateSettings): void {
-  localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+  localStorage.setItem(farmStorageKey(STORAGE_KEY_SETTINGS), JSON.stringify(settings));
 }
 
 // Bulk sync local records to Supabase when user connects
@@ -1167,7 +1399,7 @@ export async function syncLocalToSupabase(): Promise<{ syncedCount: number; erro
 
 function getPendingEntries(): MilkEntry[] {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY_PENDING_ENTRIES);
+    const stored = localStorage.getItem(farmStorageKey(STORAGE_KEY_PENDING_ENTRIES));
     return stored ? JSON.parse(stored) as MilkEntry[] : [];
   } catch {
     return [];
@@ -1175,7 +1407,7 @@ function getPendingEntries(): MilkEntry[] {
 }
 
 function savePendingEntries(entries: MilkEntry[]): void {
-  localStorage.setItem(STORAGE_KEY_PENDING_ENTRIES, JSON.stringify(entries));
+  localStorage.setItem(farmStorageKey(STORAGE_KEY_PENDING_ENTRIES), JSON.stringify(entries));
 }
 
 function markPendingEntry(entry: MilkEntry): void {

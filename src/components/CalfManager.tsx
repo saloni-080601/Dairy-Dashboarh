@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { format, parseISO, differenceInDays, startOfToday, addDays, subDays } from 'date-fns';
+import { useDairy } from '../context/DairyContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   Heart,
   Plus,
@@ -12,7 +14,6 @@ import {
   AlertCircle,
   Sparkles,
   ChevronRight,
-  Info,
   Filter,
   RefreshCw,
   X,
@@ -144,6 +145,8 @@ const CALF_VIEW_TABS: ActiveTab[] = ['calves', 'feeding'];
 const COW_VIEW_TABS: ActiveTab[] = ['mothers', 'breeding', 'health'];
 
 export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all' }) => {
+  const { rateSettings, refreshCows } = useDairy();
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<ActiveTab>(view === 'cows' ? 'mothers' : 'calves');
   const [calves, setCalves] = useState<CalfRecord[]>([]);
   const [breedingRecords, setBreedingRecords] = useState<CowBreedingRecord[]>([]);
@@ -152,17 +155,13 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
   const [herdCows, setHerdCows] = useState<string[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [calvesError, setCalvesError] = useState<string | null>(null);
-  // Canonical herd groups plus any extra cows found in the records, ordered G1→G8.
+  // Registered herd cows only — never inject dummy/placeholder cows.
   const cowList = useMemo(() => {
     const ids = new Set<string>([
-      ...COW_GROUPS,
       ...herdCows.map(normalizeCowId),
-      ...calves.map(calf => normalizeCowId(calf.mother_id)),
-      ...breedingRecords.map(record => normalizeCowId(record.cow_id)),
-      ...healthRecords.map(record => normalizeCowId(record.cow_id)),
     ].filter(Boolean));
     return Array.from(ids).sort((a, b) => groupSortIndex(a) - groupSortIndex(b) || a.localeCompare(b));
-  }, [calves, breedingRecords, healthRecords, herdCows]);
+  }, [herdCows]);
 
   // Which tabs this instance shows: calf-only view, cow-only view, or everything.
   const visibleTabs: ActiveTab[] = view === 'calves' ? CALF_VIEW_TABS : view === 'cows' ? COW_VIEW_TABS : [...CALF_VIEW_TABS, ...COW_VIEW_TABS];
@@ -404,6 +403,7 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
       return;
     }
     setHerdCows(previous => previous.includes(result.id!) ? previous : [...previous, result.id!]);
+    void refreshCows();
     setCalvesError(null);
     setNewCowId('');
     setIsAddCowModalOpen(false);
@@ -763,22 +763,30 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
   };
 
   // Shared "AI / Heat History" block shown inside each cow's breeding card.
-  const renderAttemptHistory = (cowId: string) => {
+  const renderAttemptHistory = (cowId: string, currentAiDate?: string) => {
     const attempts = attemptsByCow.get(normalizeCowId(cowId)) ?? [];
+    const previousAiDate = currentAiDate || attempts.find(attempt => attempt.ai_date)?.ai_date;
     return (
       <div className="mt-4 rounded-lg border border-ink-100 bg-ink-50/60 p-3">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-bold text-ink-700">
             AI / Heat History{attempts.length > 0 && <span className="text-ink-400"> ({attempts.length})</span>}
           </p>
-          <button
-            type="button"
-            onClick={() => handleOpenAttemptModal(cowId)}
-            className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 py-1 text-[11px] font-semibold text-purple-700 hover:bg-purple-100"
-          >
-            <Plus className="h-3 w-3" /> Repeat AI
-          </button>
+          {previousAiDate && (
+            <button
+              type="button"
+              onClick={() => handleOpenAttemptModal(cowId)}
+              className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 py-1 text-[11px] font-semibold text-purple-700 hover:bg-purple-100"
+            >
+              <Plus className="h-3 w-3" /> Repeat AI
+            </button>
+          )}
         </div>
+        {previousAiDate && (
+          <p className="mt-2 text-[11px] text-ink-600">
+            Previous AI date: <strong className="text-ink-800">{formatDisplayDate(previousAiDate)}</strong>
+          </p>
+        )}
         {attempts.length === 0 ? (
           <p className="mt-1.5 text-[11px] text-ink-400">No breeding attempts recorded yet.</p>
         ) : (
@@ -912,6 +920,29 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
         </div>
       )}
 
+      {/* EMPTY STATE when no cows are registered in Cows view */}
+      {!loading && view === 'cows' && cowList.length === 0 ? (
+        <div className="mx-auto max-w-2xl rounded-3xl border border-ink-200/80 bg-white px-6 py-12 text-center shadow-panel sm:px-10 sm:py-16">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-pooja-50 text-pooja-700 ring-8 ring-pooja-50/60">
+            <Milk className="h-8 w-8" />
+          </div>
+          <h3 className="mt-6 text-2xl font-bold tracking-tight text-ink-900">
+            {t('cattleEmptyTitle')}
+          </h3>
+          <p className="mx-auto mt-2 max-w-md text-sm text-ink-600">
+            {t('cattleEmptySubtitle')}
+          </p>
+          <button
+            type="button"
+            onClick={() => setIsAddCowModalOpen(true)}
+            className="btn-primary mx-auto mt-7 min-h-12 rounded-2xl px-7 text-base font-semibold shadow-sm"
+          >
+            <Plus className="h-5 w-5" />
+            {t('addYourFirstCow')}
+          </button>
+        </div>
+      ) : (
+      <>
       {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-200 pb-3">
         <div className="flex flex-wrap gap-1 rounded-lg bg-ink-100 p-1">
@@ -946,14 +977,20 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
 
         <div className="flex items-center gap-2">
           {isCalfView ? (
-            <button
-              onClick={() => handleOpenAddCalf()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-pooja-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-pooja-900"
-            >
-              <Plus className="h-4 w-4" />
-              Add Calf
-            </button>
-          ) : (
+            cowList.length > 0 ? (
+              <button
+                onClick={() => handleOpenAddCalf()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-pooja-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-pooja-900"
+              >
+                <Plus className="h-4 w-4" />
+                Add Calf
+              </button>
+            ) : (
+              <span className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800">
+                {t('calfEmptyNoCowsNote')}
+              </span>
+            )
+          ) : cowList.length > 0 ? (
             <button
               onClick={() => handleOpenBreedingModal()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3.5 py-2 text-xs font-semibold text-purple-700 transition hover:bg-purple-100"
@@ -961,7 +998,7 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
               <Calendar className="h-4 w-4" />
               Update Pregnancy / AI
             </button>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -1224,20 +1261,10 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
       {/* TAB 2: MOTHER COWS & OFFSPRING SUMMARY */}
       {effectiveTab === 'mothers' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
-            <div className="flex items-center gap-2 text-sky-900">
-              <Info className="h-5 w-5 text-sky-600" />
-              <h3 className="text-sm font-bold">Cow-Calf Pedigree Directory</h3>
-            </div>
-            <p className="mt-1 text-xs text-sky-700">
-              View each cow’s offspring, their sex, and the cow’s current breeding cycle.
-            </p>
-          </div>
-
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {motherSummaries.map(summary => {
               const breedRecord = summary.breeding_record;
-              const reproAnalysis = breedRecord ? analyzeReproductionCycle(breedRecord) : null;
+              const reproAnalysis = breedRecord ? analyzeReproductionCycle(breedRecord, rateSettings.pregnancy_check_days) : null;
 
               return (
                 <div
@@ -1245,142 +1272,53 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
                   className="rounded-xl border border-ink-200/80 bg-white p-5 shadow-panel"
                 >
                   {/* Mother Card Header */}
-                  <div className="flex items-start justify-between border-b border-ink-100 pb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-pooja-50 text-pooja-800 font-bold text-lg border border-pooja-200">
-                        {summary.cow_id}
-                      </div>
-                      <div>
-                        <h4 className="text-base font-bold text-ink-900">{summary.cow_name}</h4>
-                        <div className="flex items-center gap-2 text-xs text-ink-500">
-                          <span>Total calves: <strong className="text-ink-800 font-bold">{summary.total_calves}</strong></span>
-                          <span>·</span>
-                          <span className="text-pink-600 font-medium">{summary.female_calves} female calves</span>
-                          <span>·</span>
-                          <span className="text-blue-600 font-medium">{summary.male_calves} male calves</span>
-                        </div>
-                      </div>
+                  <div className="flex items-start gap-3 border-b border-ink-100 pb-3">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-pooja-200 bg-pooja-50 text-lg font-bold text-pooja-800">
+                      {summary.cow_id}
                     </div>
-
-                    <div className="flex flex-col items-end gap-1">
-                      {reproAnalysis ? (
-                        <span
-                          style={{
-                            backgroundColor: reproAnalysis.statusBadge.bgColor,
-                            color: reproAnalysis.statusBadge.color,
-                            borderColor: reproAnalysis.statusBadge.borderColor,
-                          }}
-                          className="rounded border px-2.5 py-1 text-xs font-bold"
-                        >
-                          {reproAnalysis.statusBadge.label}
-                        </span>
-                      ) : (
-                        <span className="rounded bg-ink-100 px-2.5 py-1 text-xs text-ink-500">
-                          No breeding data
-                        </span>
-                      )}
+                    <div>
+                      <h4 className="text-base font-bold text-ink-900">{summary.cow_name}</h4>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
+                        <span>Total calves: <strong className="font-bold text-ink-800">{summary.total_calves}</strong></span>
+                        <span>·</span>
+                        <span className="font-medium text-pink-600">{summary.female_calves} female calves</span>
+                        <span>·</span>
+                        <span className="font-medium text-blue-600">{summary.male_calves} male calves</span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Reproduction Snapshot */}
                   {reproAnalysis && (
                     <div className="mt-3 rounded-lg bg-paper p-3 text-xs">
-                      <div className="flex items-center justify-between text-ink-700">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-ink-700">
                         <span>Last calving: <strong>{formatDisplayDate(breedRecord?.last_calving_date)}</strong> ({reproAnalysis.daysSinceCalving} days ago)</span>
-                        {reproAnalysis.isPregnant ? (
+                        {reproAnalysis.isPregnant && (
                           <span className="font-bold text-amber-700">
                             Pregnancy: {reproAnalysis.pregnancyMonth}month ({reproAnalysis.gestationDays} days)
                           </span>
-                        ) : (
-                          <span className="font-semibold text-pooja-700">
-                            Next expected heat: {formatDisplayDate(reproAnalysis.predictedNextHeatDate)}
-                          </span>
                         )}
                       </div>
-                      {reproAnalysis.urgentAlert && (
-                        <div className="mt-2 flex items-center gap-1.5 text-rose-700 font-medium">
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                          <span>{reproAnalysis.urgentAlert}</span>
-                        </div>
-                      )}
                     </div>
                   )}
 
-                  {/* Offspring List */}
-                  <div className="mt-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-ink-400">
-                      Offspring for this cow ({summary.calves.length})
-                    </p>
-                    {summary.calves.length === 0 ? (
-                      <p className="mt-2 text-xs italic text-ink-400">No calves are recorded for this cow.</p>
-                    ) : (
-                      <div className="mt-2 space-y-2">
-                        {summary.calves.map(calf => {
-                          const age = calculateCalfAge(calf.dob);
-                          const stageMeta = CALF_STAGES[calf.stage] || CALF_STAGES.milk_fed;
-
-                          return (
-                            <div
-                              key={calf.id}
-                              className="flex items-center justify-between rounded-lg border border-ink-100 bg-ink-50/50 p-2.5 text-xs transition hover:bg-white"
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                                  calf.gender === 'female' ? 'bg-pink-100 text-pink-700' : 'bg-blue-100 text-blue-700'
-                                }`}>
-                                  {calf.gender === 'female' ? '♀' : '♂'}
-                                </span>
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-bold text-ink-900">{calf.name}</span>
-                                    <span className="font-mono text-[10px] text-ink-500">({calf.tag_number})</span>
-                                  </div>
-                                  <p className="text-[11px] text-ink-500">
-                                    {age.text} · Born {formatDisplayDate(calf.dob)} {calf.current_weight ? `· ${calf.current_weight}kg` : ''}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <span
-                                  style={{
-                                    backgroundColor: stageMeta.bgColor,
-                                    color: stageMeta.color,
-                                    borderColor: stageMeta.borderColor,
-                                  }}
-                                  className="rounded border px-2 py-0.5 text-[11px] font-semibold"
-                                >
-                                  {stageMeta.label}
-                                </span>
-                                <button
-                                  onClick={() => handleOpenEditCalf(calf)}
-                                  className="rounded p-1 text-ink-400 hover:text-ink-700"
-                                >
-                                  <Edit2 className="h-3 w-3" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  {summary.calves.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {summary.calves.map(calf => (
+                        <span key={calf.id} className="rounded-lg bg-ink-50 px-3 py-1.5 text-sm font-medium text-ink-800">
+                          Calf: {calf.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Card Actions */}
-                  <div className="mt-4 flex items-center justify-between border-t border-ink-100 pt-3">
+                  <div className="mt-4 flex items-center border-t border-ink-100 pt-3">
                     <button
                       onClick={() => handleOpenAddCalf(summary.cow_id)}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-pooja-700 hover:text-pooja-900"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                       {summary.cow_id} Add calf for
-                    </button>
-                    <button
-                      onClick={() => handleOpenBreedingModal(summary.cow_id)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900"
-                    >
-                      <Calendar className="h-3.5 w-3.5" />
-                      Update Breeding Status
+                      Add calf
                     </button>
                   </div>
                 </div>
@@ -1427,13 +1365,6 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
                           <p className="text-xs text-ink-500">No breeding or pregnancy record yet.</p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => handleOpenBreedingModal(cowId)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                        Add AI / Pregnancy Update
-                      </button>
                     </div>
 
                     {renderAttemptHistory(cowId)}
@@ -1441,7 +1372,7 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
                 );
               }
 
-              const analysis = analyzeReproductionCycle(record);
+              const analysis = analyzeReproductionCycle(record, rateSettings.pregnancy_check_days);
               const cowCalves = calves.filter(c => normalizeCowId(c.mother_id) === normalizeCowId(record.cow_id));
 
               return (
@@ -1474,15 +1405,6 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleOpenBreedingModal(record.cow_id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                        AI / Pregnancy Update
-                      </button>
-                    </div>
                   </div>
 
                   {/* Progress Bar & Status Visualizer */}
@@ -1539,18 +1461,14 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
                           <span>Technician: <strong>{record.ai_technician || '—'}</strong></span>
                         </div>
                         <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-purple-700">
-                          <span>Heat watch (21 days): <strong>{formatDisplayDate(analysis.predictedNextHeatDate)}</strong></span>
-                          <span>Pregnancy check (60 days): <strong>{record.pd_date ? formatDisplayDate(record.pd_date) : 'In 60 days'}</strong></span>
+                          <span>Pregnancy check ({rateSettings.pregnancy_check_days} days): <strong>{record.ai_date
+                            ? formatDisplayDate(format(addDays(parseISO(record.ai_date), rateSettings.pregnancy_check_days), 'yyyy-MM-dd'))
+                            : record.pd_date
+                              ? formatDisplayDate(record.pd_date)
+                              : '—'}</strong></span>
                         </div>
                       </div>
-                    ) : (
-                      <div className="rounded-lg bg-pooja-50 p-3 text-xs text-pooja-800">
-                        <p className="font-bold">✓ Ready for AI!</p>
-                        <p className="text-[11px] text-pooja-700">
-                          {analysis.daysSinceCalving} days since calving. The cow may come into heat soon; consider AI with suitable semen.
-                        </p>
-                      </div>
-                    )}
+                    ) : null}
                   </div>
 
                   {/* Urgent Alert Banner */}
@@ -1561,7 +1479,7 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
                     </div>
                   )}
 
-                  {renderAttemptHistory(record.cow_id)}
+                  {renderAttemptHistory(record.cow_id, record.ai_date)}
 
                   {record.notes && (
                     <p className="mt-3 text-xs text-ink-500 italic">
@@ -1783,6 +1701,8 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
 
       {/* MODAL 1: ADD / EDIT CALF */}
@@ -2124,7 +2044,7 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-ink-900">Add Cow</h3>
+              <h3 className="text-lg font-bold text-ink-900">{t('addCowTitle')}</h3>
               <button
                 onClick={() => setIsAddCowModalOpen(false)}
                 className="rounded-lg p-1 text-ink-400 hover:bg-ink-100"
@@ -2133,18 +2053,18 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
               </button>
             </div>
             <p className="mt-1 text-xs text-ink-500">
-              Nayi cow ka naam ya tag daalo — ye Mothers & Breeding tracker me aa jayegi.
+              {t('addCowSubtitle')}
             </p>
             <form onSubmit={handleAddCow} className="mt-4 space-y-4">
               <div>
-                <label className="text-xs font-semibold text-ink-700">Cow Name / Tag *</label>
+                <label className="text-xs font-semibold text-ink-700">{t('cowNameInputLabel')} *</label>
                 <input
                   type="text"
                   required
                   autoFocus
                   value={newCowId}
                   onChange={e => setNewCowId(e.target.value)}
-                  placeholder="e.g. G9 or Lakshmi"
+                  placeholder={t('cowNamePlaceholder')}
                   className="mt-1 w-full rounded-lg border border-ink-200 px-3 py-2 text-sm focus:border-pooja-600 focus:outline-none"
                 />
               </div>
@@ -2154,13 +2074,13 @@ export const CalfManager: React.FC<{ view?: CalfManagerView }> = ({ view = 'all'
                   onClick={() => setIsAddCowModalOpen(false)}
                   className="rounded-lg border border-ink-200 px-4 py-2 text-sm font-medium text-ink-700 hover:bg-ink-50"
                 >
-                  Cancel
+                  {t('cancel')}
                 </button>
                 <button
                   type="submit"
                   className="rounded-lg bg-pooja-600 px-4 py-2 text-sm font-semibold text-white hover:bg-pooja-700"
                 >
-                  Add Cow
+                  {t('addCow')}
                 </button>
               </div>
             </form>

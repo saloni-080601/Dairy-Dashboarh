@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useDairy } from '../context/DairyContext';
+import { useLanguage } from '../context/LanguageContext';
 import { MilkSession, MilkEntry, MilkType } from '../types/dairy';
 import { calculateAmount } from '../lib/calculations';
 import { lookupRateFromChart, calculateChartSNF } from '../lib/rateChartData';
@@ -36,6 +37,7 @@ interface SessionFormProps {
 
 const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => {
   const { addOrUpdateEntry, removeEntry } = useDairy();
+  const { t } = useLanguage();
   const isMorning = session === 'morning';
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -57,7 +59,8 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
   const liveRate = chartLookup.rate;
   const liveSnf = calculateChartSNF(numFat, numClr);
   const liveAmount = calculateAmount(numQty, liveRate);
-  const canSave = numFat > 0 && numClr > 0 && numQty > 0;
+  const hasChartRate = chartLookup.matchedInChart && liveRate > 0;
+  const canSave = numFat > 0 && numClr > 0 && numQty > 0 && hasChartRate;
 
   const resetForm = () => {
     setEditingId(null);
@@ -84,7 +87,9 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSave) {
-      setError('Enter litres, fat, and lactometer reading, then save.');
+      setError(numFat > 0 && numClr > 0 && numQty > 0
+        ? 'No rate is set for this farm and milk type. Add its rate chart in Settings → Rate Chart first.'
+        : 'Enter litres, fat, and lactometer reading, then save.');
       return;
     }
 
@@ -129,24 +134,24 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-semibold text-ink-400">
-              {editingId ? 'Edit entry' : 'New entry'}
+              {editingId ? t('entryEditMilk') : t('entryAddMilk')}
             </p>
             <h3 className="mt-1 text-lg font-semibold text-ink-900">
-              {isMorning ? 'Morning milk' : 'Evening milk'}
+              {isMorning ? t('morningMilk') : t('eveningMilk')}
             </h3>
           </div>
           {editingId && (
             <button type="button" onClick={resetForm} className="btn-secondary py-1.5 text-xs">
               <X className="h-3.5 w-3.5" />
-              Cancel
+              {t('cancel')}
             </button>
           )}
         </div>
 
         <div className="mb-5 flex flex-wrap gap-2">
           {([
-            { id: 'cow' as const, label: 'Cow' },
-            { id: 'buffalo' as const, label: 'Buffalo' },
+            { id: 'cow' as const, label: t('cow') },
+            { id: 'buffalo' as const, label: t('buffalo') },
           ]).map((option) => (
             <button
               key={option.id}
@@ -162,12 +167,10 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
             </button>
           ))}
         </div>
-        <p className="-mt-3 mb-5 text-xs text-ink-400">Select Cow or Buffalo manually. Fat and CLR only look up the rate.</p>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="block">
-            <span className="field-label">Milk</span>
-            <span className="field-hint">Litres collected</span>
+            <span className="field-label">{t('entryLitres')}</span>
             <div className="relative">
               <input
                 type="number"
@@ -180,12 +183,11 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
                 required
                 className="field-input pr-10"
               />
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-400">L</span>
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-ink-400">{t('litres')}</span>
             </div>
           </label>
           <label className="block">
-            <span className="field-label">Fat %</span>
-            <span className="field-hint">Fat in the milk</span>
+            <span className="field-label">{t('entryFat')}</span>
             <div className="relative">
               <input
                 type="number"
@@ -203,8 +205,7 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
             </div>
           </label>
           <label className="block">
-            <span className="field-label">CLR</span>
-            <span className="field-hint">Lactometer reading</span>
+            <span className="field-label">{t('entryClr')}</span>
             <input
               type="number"
               step="1"
@@ -225,11 +226,11 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
           <button type="submit" disabled={isSaving} className="btn-primary min-h-11 flex-1">
             {editingId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {isSaving ? 'Saving…' : editingId ? 'Update entry' : 'Save entry'}
+            {isSaving ? t('saving') : editingId ? t('entryUpdateBtn') : t('entrySaveBtn')}
           </button>
           {showSavedFeedback && (
             <p className="flex items-center gap-1.5 text-sm font-semibold text-pooja-700" role="status">
-              <Check className="h-4 w-4" /> Saved
+              <Check className="h-4 w-4" /> {t('saved')}
             </p>
           )}
         </div>
@@ -239,12 +240,14 @@ const SessionForm: React.FC<SessionFormProps> = ({ session, entries, date }) => 
         <div>
           <p className="text-xs font-semibold text-ink-400">Amount for this entry</p>
           <p className="mt-3 font-mono text-3xl font-semibold tracking-tight text-ink-900">
-            {canSave ? formatRupees(liveAmount) : '₹0.00'}
+            {hasChartRate && numQty > 0 ? formatRupees(liveAmount) : '—'}
           </p>
           <p className="mt-2 text-sm text-ink-500">
-            {canSave
+            {hasChartRate
               ? `₹${liveRate.toFixed(2)} / L · SNF ${liveSnf}% · ${chartLookup.milkType === 'cow' ? 'Cow' : 'Buffalo'}`
-              : 'Fill in litres, fat, and CLR to see the price.'}
+              : numFat > 0 && numClr > 0
+                ? 'This farm has no matching rate chart entry yet.'
+                : 'Fill in litres, fat, and CLR to see the price.'}
           </p>
         </div>
         <div className="mt-6 grid grid-cols-2 gap-3 border-t border-ink-100 pt-4 text-sm">

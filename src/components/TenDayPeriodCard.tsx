@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useDairy } from '../context/DairyContext';
+import { useLanguage } from '../context/LanguageContext';
 import { TenDayPeriod } from '../types/dairy';
 import { buildPeriodObject } from '../lib/calculations';
 import { format, getDaysInMonth } from 'date-fns';
@@ -19,6 +20,7 @@ interface TenDayPeriodCardProps {
 
 export const TenDayPeriodCard: React.FC<TenDayPeriodCardProps> = ({ onOpenBillForPeriod }) => {
   const { dailyRecords } = useDairy();
+  const { t } = useLanguage();
   const now = new Date();
   const todayCycle: 1 | 2 | 3 = now.getDate() <= 10 ? 1 : now.getDate() <= 20 ? 2 : 3;
   const [selectedCycle, setSelectedCycle] = useState<1 | 2 | 3>(todayCycle);
@@ -60,9 +62,9 @@ export const TenDayPeriodCard: React.FC<TenDayPeriodCardProps> = ({ onOpenBillFo
             <CalendarDays className="h-5 w-5 text-pooja-100" />
           </div>
           <div>
-            <h3 className="text-base font-semibold tracking-tight">10-day bill</h3>
+            <h3 className="text-base font-semibold tracking-tight">{t('tabTenDayBill')}</h3>
             <p className="text-xs text-pooja-100">
-              {activePeriod.periodLabel} ({activePeriod.startDate} to {activePeriod.endDate})
+              {activePeriod.periodLabel} ({activePeriod.startDate} – {activePeriod.endDate})
             </p>
           </div>
         </div>
@@ -87,10 +89,9 @@ export const TenDayPeriodCard: React.FC<TenDayPeriodCardProps> = ({ onOpenBillFo
             onClick={() => onOpenBillForPeriod(activePeriod)}
             disabled={activePeriod.daysWithEntries === 0}
             className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-pooja-900 hover:bg-pooja-50 disabled:cursor-not-allowed disabled:opacity-50"
-            title="Print or view detailed bill slip for this period"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span>Print bill</span>
+            <span>{t('printBill')}</span>
           </button>
         </div>
       </div>
@@ -100,20 +101,20 @@ export const TenDayPeriodCard: React.FC<TenDayPeriodCardProps> = ({ onOpenBillFo
           <div className="rounded-lg border border-ink-100 bg-ink-50/60 p-3.5">
             <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-400">
               <Droplets className="h-3.5 w-3.5" />
-              Total milk
+              {t('totalMilk')}
             </span>
             <p className="mt-2 font-mono text-2xl font-semibold text-ink-900">
-              {activePeriod.totalQuantity.toLocaleString('en-IN')} <span className="text-xs font-medium text-ink-400">L</span>
+              {activePeriod.totalQuantity.toLocaleString('en-IN')} <span className="text-xs font-medium text-ink-400">{t('litres')}</span>
             </p>
             <p className="mt-1 flex justify-between border-t border-ink-100 pt-1 text-[11px] text-ink-500">
-              <span>AM {activePeriod.morningQuantity} L</span>
-              <span>PM {activePeriod.eveningQuantity} L</span>
+              <span>{t('morning')} {activePeriod.morningQuantity} {t('litres')}</span>
+              <span>{t('evening')} {activePeriod.eveningQuantity} {t('litres')}</span>
             </p>
           </div>
           <div className="rounded-lg border border-ink-100 bg-ink-50/60 p-3.5">
             <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-400">
               <Coins className="h-3.5 w-3.5" />
-              Amount
+              {t('amountTitle')}
             </span>
             <p className="mt-2 font-mono text-2xl font-semibold text-ink-900">
               ₹{activePeriod.totalAmount.toLocaleString('en-IN')}

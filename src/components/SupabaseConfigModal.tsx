@@ -111,12 +111,16 @@ CREATE TABLE IF NOT EXISTS public.rate_settings (
     standard_clr NUMERIC(4, 2) NOT NULL DEFAULT 28.0,
     standard_rate NUMERIC(6, 2) NOT NULL DEFAULT 42.40,
     min_rate NUMERIC(6, 2) NOT NULL DEFAULT 25.00,
+    pregnancy_check_days INTEGER NOT NULL DEFAULT 60,
     dairy_name VARCHAR(100) DEFAULT 'Piyush''s Farm',
     center_code VARCHAR(50) DEFAULT 'CTR-001',
     farmer_name VARCHAR(100) DEFAULT 'Kisan Milk Producer',
     phone VARCHAR(20) DEFAULT '+91 98765 43210',
     updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
+
+ALTER TABLE public.rate_settings
+    ADD COLUMN IF NOT EXISTS pregnancy_check_days INTEGER NOT NULL DEFAULT 60;
 
 ALTER TABLE public.milk_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_settings ENABLE ROW LEVEL SECURITY;
@@ -344,7 +348,7 @@ CREATE POLICY "Allow anonymous all access on rate_settings"
               <div>
                 <p className="text-xs font-bold text-ink-800">Quick Setup in 2 Minutes:</p>
                 <p className="text-[11px] text-ink-500">
-                  Run schema.sql first, then supabase/seed_rate_charts.sql in the Supabase SQL Editor to load the cow and buffalo charts.
+                  Existing setup: run add_farm_rate_chart_isolation.sql and add_staff_production_permission.sql after the multi-dairy migration. New installs: run schema.sql, seed_rate_charts.sql, then multi_dairy_farm_management.sql. Deploy with <code>supabase functions deploy invite-farm-staff --no-verify-jwt</code>; the function checks the signed-in admin token itself and creates staff logins without sending email.
                 </p>
               </div>
               <button
@@ -369,6 +373,9 @@ CREATE POLICY "Allow anonymous all access on rate_settings"
             </p>
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
               Rate chart seed data is in <code className="font-bold">supabase/seed_rate_charts.sql</code>. Run it after this schema script to create and populate the chart table.
+            </p>
+            <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
+              Existing farms: run <code className="font-bold">supabase/add_farm_rate_chart_isolation.sql</code> so charts stay farm-specific and unconfigured farms do not receive default rates.
             </p>
           </div>
         )}
