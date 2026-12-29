@@ -60,7 +60,7 @@ export const ReportPage: React.FC = () => {
       ...report.dailyRows.map(row => [row.date, row.morning.toFixed(1), row.evening.toFixed(1), row.total.toFixed(1), row.amount.toFixed(2)]),
       ['TOTAL', '', '', report.milkQuantity.toFixed(1), report.milkValue.toFixed(2)],
     ];
-    const csv = rows.map(row => row.map(cell => `"${String(cell).replaceAll('"', '""')}"`).join(',')).join('\n');
+    const csv = rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;

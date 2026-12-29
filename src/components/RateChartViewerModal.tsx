@@ -131,8 +131,10 @@ export const RateChartViewerModal: React.FC<RateChartViewerModalProps> = ({ onCl
         tessedit_char_whitelist: '0123456789.',
         tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT,
       });
-      const { data } = await worker.recognize(file);
-      const words = (data.words ?? []).filter(word => word.confidence >= 25);
+      const { data } = await worker.recognize(file, {}, { blocks: true });
+      const words = (data.blocks ?? [])
+        .flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines.flatMap(line => line.words)))
+        .filter(word => word.confidence >= 25);
       const numberValue = (text: string) => {
         const normalized = text.replace(',', '.').replace(/[^0-9.]/g, '');
         if (!normalized || (normalized.match(/\./g)?.length ?? 0) > 1) return null;
